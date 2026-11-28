@@ -264,3 +264,24 @@ test('сессия истекает через 30 дней', async () => {
   now = new Date(now.getTime() + 31 * 24 * 3600_000);
   assert.equal((await call(ann, 'GET', '/me')).statusCode, 401);
 });
+
+test('заказчик ищет товар в нашем каталоге (без цен) и выбирает его: позиция сразу подобрана', async () => {
+  // Пароли в прошлых тестах менялись: входим заново с тестовым.
+  await db.query('UPDATE users SET password_hash = NULL, failed_logins = 0, locked_until = NULL WHERE phone = ANY($1)', [[PH.ann, PH.admin]]);
+  ann = await login(PH.ann); admin = await login(PH.admin);
+  const found = await call(ann, 'GET', '/catalog/pick?q=' + encodeURIComponent('рот 30'));
+  assert.equal(found.statusCode, 200);
+  assert.deepEqual(found.json(), [{ id: 1, name: 'Ротбанд 30 кг', inStock: null }]); // слова ищутся по отдельности, цены нет
+  assert.deepEqual((await call(ann, 'GET', '/catalog/pick?q=р')).json(), []); // слишком коротко
+  assert.deepEqual((await call(ann, 'GET', '/catalog/pick?q=' + encodeURIComponent('100%'))).json(), []);
+  assert.equal((await app.inject({ method: 'GET', url: '/catalog/pick?q=грунт' })).statusCode, 401);
+
+  const r = await call(ann, 'POST', '/requests', { object: objectOk, items: [{ name: 'Грунтовка 10 л', qty: 2, skuId: 2 }, { name: 'Чего нет', qty: 1, skuId: 999 }] });
+  assert.equal(r.statusCode, 201, r.body);
+  const staff = (await call(admin, 'GET', `/requests/${r.json().id}`)).json();
+  assert.equal(staff.items[0].skuId, 2);
+  assert.equal(staff.items[0].price, 700);
+  assert.equal(staff.items[1].skuId, null); // несуществующий товар — просто строка для менеджера
+  const own = (await call(ann, 'GET', `/requests/${r.json().id}`)).json();
+  assert.equal('price' in own.items[0], false);
+});

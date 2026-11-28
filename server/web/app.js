@@ -432,8 +432,9 @@ function viewNew() {
 function renderNew() {
   var d = S.draft, objs = S.objects || [];
   var h = '<div class="wrap"><h1>Новая заявка</h1>';
-  h += '<h2>Товары</h2><div class="card paste"><div class="f">' +
-    '<textarea id="itemsText" rows="5" placeholder="Вставьте список товаров текстом или загрузите смету Петровича (.xls)">' + esc(d.text) + '</textarea></div>' +
+  h += '<h2>Товары</h2><div class="card"><div class="pick"><input class="inp" id="custCat" placeholder="Поиск по каталогу: коллектор, ротбанд…" autocomplete="off" enterkeyhint="search"><div id="ddCust"></div></div></div>';
+  h += '<div class="card paste"><div class="f">' +
+    '<textarea id="itemsText" rows="3" placeholder="Или вставьте список товаров текстом либо загрузите смету Петровича (.xls)">' + esc(d.text) + '</textarea></div>' +
     '<div class="row" style="flex-wrap:wrap"><button class="btn sm" data-act="parseItems">Добавить из текста</button>' +
     '<button class="btn sm" data-act="pickSheet">' + ic('clip') + ' Загрузить файл Excel</button></div></div>';
   if (d.items.length) {
@@ -442,6 +443,7 @@ function renderNew() {
         '<button class="btn sm bad" data-act="delItem" data-i="' + i + '" title="Убрать" aria-label="Убрать">' + ic('x') + '</button></div>' +
         '<div class="row" style="margin-top:6px"><input class="inp" style="width:110px" type="number" min="0" step="any" data-item="' + i + '" data-k="qty" value="' + esc(it.qty) + '">' +
         '<select class="inp" style="width:90px" data-item="' + i + '" data-k="unit">' + UNITS.map(function (u) { return '<option' + (it.unit === u ? ' selected' : '') + '>' + u + '</option>'; }).join('') + '</select>' +
+        (it.skuId ? '<span class="tag ok">из каталога</span>' : '') +
         (it.store ? '<span class="tag acc">' + esc(it.store) + (it.code ? ' · ' + esc(it.code) : '') + '</span>' : '') + '</div></div>';
     }).join('') + '</div><button class="btn sm" data-act="addItem">' + ic('plus') + 'Позиция</button>';
   } else {
@@ -575,6 +577,7 @@ function submitNew() {
     if (i.url) x.url = i.url.slice(0, 1000);
     if (i.store) x.store = i.store;
     if (i.code) x.code = i.code;
+    if (i.skuId) x.skuId = i.skuId;
     if (i.note) x.note = String(i.note).slice(0, 500);
     return x;
   });
@@ -672,6 +675,37 @@ function itemEditor(it) {
 
 // остаток на складе (из МойСклад, обновляется раз в 15 минут)
 function stockTag(st) { if (st === null || st === undefined) return ''; return st > 0 ? ' <span class="tag ok">в наличии ' + qtyFmt(st) + '</span>' : ' <span class="tag warn">нет на складе</span>'; }
+// Каталог для заказчика: пишет «коллектор» — видит наши коллекторы из МойСклад (без цен) и выбирает.
+var custT, custSeq = 0;
+function custCatalogSearch(input) {
+  var q = input.value.trim(), box = $('ddCust');
+  clearTimeout(custT);
+  if (q.replace(/\s/g, '').length < 2) { box.innerHTML = ''; S.custFound = []; return; }
+  custT = setTimeout(function () {
+    var seq = ++custSeq;
+    api('GET', '/catalog/pick?q=' + encodeURIComponent(q)).then(function (l) {
+      if (seq !== custSeq || !$('ddCust')) return;
+      S.custFound = l;
+      $('ddCust').innerHTML = '<div class="dd">' + (l.length ? l.map(function (c) {
+        return '<div data-act="custPick" data-sku="' + c.id + '">' + esc(c.name) + (c.inStock === true ? ' <span class="tag ok">в наличии</span>' : c.inStock === false ? ' <span class="tag">под заказ</span>' : '') + '</div>';
+      }).join('') : '<div class="xs">В каталоге не нашлось. Впишите товар в поле ниже, менеджер подберёт</div>') + '</div>';
+    }).catch(fail);
+  }, 200);
+}
+function custPick(id) {
+  var c = (S.custFound || []).filter(function (x) { return x.id === id; })[0]; if (!c) return;
+  var same = S.draft.items.filter(function (it) { return it.skuId === id; })[0];
+  if (same) same.qty = (Number(same.qty) || 0) + 1;
+  else S.draft.items.push({ name: c.name, qty: 1, unit: 'шт', skuId: id });
+  S.draft.text = ($('itemsText') || {}).value || S.draft.text;
+  S.custFound = [];
+  renderNew();
+  // Сразу к количеству: поиск очищен, курсор в поле количества выбранного товара.
+  var i = S.draft.items.indexOf(same || S.draft.items[S.draft.items.length - 1]);
+  var qty = document.querySelector('[data-item="' + i + '"][data-k="qty"]'); if (qty) { qty.focus(); qty.select(); }
+  toast(same ? 'Добавил ещё 1: ' + c.name : 'Добавлено, укажите количество');
+}
+
 // поиск по каталогу с задержкой
 var catT;
 function catalogSearch(input) {
@@ -1120,6 +1154,7 @@ document.addEventListener('click', function (ev) {
     case 'pickObj': S.draft.objectId = el.value ? Number(el.value) : null; return renderNew();
     case 'parseItems': return parseDraftText($('itemsText').value);
     case 'pickSheet': return $('sheetIn').click();
+    case 'custPick': return custPick(Number(el.getAttribute('data-sku')));
     case 'addItem': S.draft.text = ($('itemsText') || {}).value || S.draft.text; S.draft.items.push({ name: '', qty: 1, unit: 'шт' }); return renderNew();
     case 'delItem': S.draft.items.splice(Number(el.getAttribute('data-i')), 1); return renderNew();
     case 'submitNew': return submitNew();
@@ -1169,6 +1204,7 @@ document.addEventListener('change', function (ev) {
 document.addEventListener('input', function (ev) {
   var el = ev.target;
   if (el.hasAttribute('data-cat')) return catalogSearch(el);
+  if (el.id === 'custCat') return custCatalogSearch(el);
   if (el.hasAttribute('data-cp')) return cpSearch(el);
   if (el.hasAttribute('data-obj')) { S.draft.obj[el.getAttribute('data-obj')] = el.value; return; }
   if (el.hasAttribute('data-item') && el.hasAttribute('data-k')) { S.draft.items[Number(el.getAttribute('data-item'))][el.getAttribute('data-k')] = el.value; return; }
@@ -1179,6 +1215,7 @@ document.addEventListener('keydown', function (ev) {
   if (ev.key !== 'Enter') return;
   var id = ev.target.id;
   if ((id === 'pass' || id === 'pass2' || id === 'phone') && S.login && !S.me) { ev.preventDefault(); if (S.login.step === 'login') doLogin(); else if (S.login.step === 'register') doRegister(); else doReset(); }
+  if (id === 'custCat') { ev.preventDefault(); var first = (S.custFound || [])[0]; if (first) custPick(first.id); }
 });
 
 route();

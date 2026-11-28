@@ -120,7 +120,7 @@ export function registerRequestRoutes(app: FastifyInstance, deps: Deps): void {
     Body: {
       object?: Record<string, string>;
       objectId?: number;
-      items: { name: string; qty: number; unit?: string; url?: string; store?: string; code?: string; note?: string }[];
+      items: { name: string; qty: number; unit?: string; url?: string; store?: string; code?: string; note?: string; skuId?: number }[];
     };
   }>(
     '/requests',
@@ -150,6 +150,7 @@ export function registerRequestRoutes(app: FastifyInstance, deps: Deps): void {
                   store: { type: 'string', maxLength: 100 },
                   code: { type: 'string', maxLength: 100 },
                   note: { type: 'string', maxLength: 500 },
+                  skuId: { type: 'integer', minimum: 1 },
                 },
               },
             },
@@ -196,7 +197,15 @@ export function registerRequestRoutes(app: FastifyInstance, deps: Deps): void {
           let match: 'none' | 'found' = 'none';
           let skuId: number | null = null;
           let price: number | null = null;
-          if (it.store && it.code) {
+          // Товар, выбранный заказчиком из нашего каталога, сразу подобран; иначе пробуем по коду Петровича.
+          if (it.skuId !== undefined) {
+            const c = await q.query<{ id: number; price: string }>('SELECT id, price FROM catalog WHERE id = $1', [it.skuId]);
+            if (c.rows[0]) {
+              match = 'found';
+              skuId = c.rows[0].id;
+              price = Number(c.rows[0].price);
+            }
+          } else if (it.store && it.code) {
             const c = await q.query<{ id: number; price: string }>('SELECT id, price FROM catalog WHERE store = $1 AND store_code = $2', [it.store, it.code]);
             if (c.rows[0]) {
               match = 'found';
@@ -548,6 +557,22 @@ export function registerRequestRoutes(app: FastifyInstance, deps: Deps): void {
       return { ok: true };
     },
   );
+
+  // ---- каталог для заказчика: выбор товара при создании заявки, без цен и точных остатков ----
+  app.get<{ Querystring: { q?: string } }>('/catalog/pick', { preHandler: app.authenticate }, async (req, reply) => {
+    const u = req.user!;
+    if (u.status !== 'approved') return reply.code(403).send({ error: 'forbidden' });
+    // Каждое слово ищется отдельно: «коллектор 4» найдёт «Коллектор ... 4 выхода».
+    const words = (req.query.q ?? '').trim().slice(0, 100).split(/\s+/).filter((w) => w.length > 0).slice(0, 6)
+      .map((w) => `%${w.replace(/[\\%_]/g, (m) => `\\${m}`)}%`);
+    if (words.length === 0 || (req.query.q ?? '').replace(/\s/g, '').length < 2) return [];
+    const where = words.map((_, i) => `name ILIKE $${i + 1}`).join(' AND ');
+    const r = await db.query<{ id: number; name: string; stock: string | null }>(
+      `SELECT id, name, stock FROM catalog WHERE ${where} ORDER BY (stock > 0) DESC NULLS LAST, length(name), name LIMIT 20`,
+      words,
+    );
+    return r.rows.map((c) => ({ id: c.id, name: c.name, inStock: c.stock === null ? null : Number(c.stock) > 0 }));
+  });
 
   // ---- поиск по каталогу для подбора (менеджер, админ) ----
   app.get<{ Querystring: { q?: string } }>('/catalog', { preHandler: app.authenticate }, async (req, reply) => {

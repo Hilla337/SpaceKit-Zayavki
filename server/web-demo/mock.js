@@ -5,7 +5,7 @@
  */
 (function () {
   'use strict';
-  var KEY = 'sk_demo_db_v2';
+  var KEY = 'sk_demo_db_v3';
   var DEMO_PASSWORD = '123456';
   var ROLES = [['Заказчик (Профит Рум)', '+79991110001'], ['Менеджер Филипп Инилеев', '+79990000001'], ['Менеджер Татьяна Чех', '+79990000002'], ['Админ Илья', '+79990000009'], ['Новый заказчик', '+79150001122']];
   window.SK_DEMO = { roles: ROLES };
@@ -61,6 +61,10 @@
         [16, '', null, 'Ниппель никелированный STOUT 3/4″', 185],
         [17, '', null, 'Пена монтажная профессиональная 750 мл', 590],
         [18, '', null, 'Лента малярная 48 мм × 50 м', 210],
+        [19, '', null, 'Коллектор STOUT 3/4″ на 2 выхода 1/2″', 1290],
+        [20, '', null, 'Коллектор STOUT 3/4″ на 3 выхода 1/2″', 1640],
+        [21, '', null, 'Коллектор STOUT 3/4″ на 4 выхода 1/2″', 1980],
+        [22, '', null, 'Коллектор Valtec 1″ на 4 выхода с расходомерами', 8450],
       ].map(function (c) { return { id: c[0], store: c[1], code: c[2], name: c[3], price: c[4] }; }),
       objects: [
         { id: 1, companyId: 1, jk: 'Прайм Парк', street: 'Ленинградский проспект', house: '37/6', floor: '33', apt: '133Б', lift: 'грузовой', resp: 'Артур', respPhone: '+7 968 996-03-33', parking: 'есть', pass: 'не нужен' },
@@ -234,6 +238,13 @@
     ['POST', /^\/notifications\/read-all$/, function (q, u) { var k = 0; D.notes.forEach(function (n) { if (n.userId === u.id && !n.read) { n.read = true; k++; } }); return { marked: k }; }],
     ['POST', /^\/notifications\/(\d+)\/read$/, function (q, u, m) { var n = byId(D.notes, Number(m[1])); if (!n || n.userId !== u.id) throw E(404, 'not_found'); n.read = true; return { ok: true }; }],
     ['GET', /^\/objects$/, function (q, u) { if (u.role !== 'customer') throw E(403, 'forbidden'); return D.objects.filter(function (o) { return o.companyId === u.companyId; }).slice().reverse(); }],
+    ['GET', /^\/catalog\/pick$/, function (q, u) {
+      // Каталог для заказчика: без цен, слова ищутся по отдельности.
+      var raw = (q.query.get('q') || '').toLowerCase(), words = raw.split(/\s+/).filter(Boolean);
+      if (raw.replace(/\s/g, '').length < 2) return [];
+      return D.catalog.filter(function (c) { var n = c.name.toLowerCase(); return words.every(function (w) { return n.indexOf(w) >= 0; }); })
+        .slice(0, 20).map(function (c) { return { id: c.id, name: c.name, inStock: c.id % 4 !== 0 }; });
+    }],
     ['GET', /^\/catalog$/, function (q, u) {
       if (u.role !== 'manager' && u.role !== 'admin') throw E(403, 'forbidden');
       var t = (q.query.get('q') || '').toLowerCase();
@@ -259,7 +270,7 @@
       var c = company(u.companyId), r = { id: ++D.seq.request, companyId: u.companyId, createdBy: u.id, objectId: objId, status: 'new', createdAt: now(), updatedAt: now(), change: null, vat: c.vat, msOrder: null };
       D.requests.push(r);
       b.items.forEach(function (it) {
-        var sku = it.store && it.code ? D.catalog.filter(function (x) { return x.store === it.store && x.code === it.code; })[0] : null;
+        var sku = it.skuId ? byId(D.catalog, it.skuId) : it.store && it.code ? D.catalog.filter(function (x) { return x.store === it.store && x.code === it.code; })[0] : null;
         D.items.push({ id: ++D.seq.item, requestId: r.id, name: it.name, qty: it.qty, unit: it.unit || 'шт', url: it.url || null, store: it.store || null, code: it.code || null, note: it.note || null, skuId: sku ? sku.id : null, price: sku ? sku.price : null, shipped: false });
       });
       hist(r, u, 'создал(а) заявку'); notify(staffOf(r.companyId), r.id, 'Новая заявка №' + r.id);
