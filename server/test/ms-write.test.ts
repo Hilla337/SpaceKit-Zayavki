@@ -247,11 +247,14 @@ test('счёт с НДС: флаг у компании, заявка его на
   assert.equal((await call(phil, 'PATCH', `/companies/${company}`, { vatInvoice: true })).statusCode, 200);
 
   const id = await toConfirm();
-  assert.equal((await call(ann, 'GET', `/requests/${id}`)).json().vatInvoice, true, 'новая заявка берёт флаг от компании');
+  assert.equal((await call(phil, 'GET', `/requests/${id}`)).json().vatInvoice, true, 'новая заявка берёт флаг от компании');
+  assert.equal('vatInvoice' in (await call(ann, 'GET', `/requests/${id}`)).json(), false, 'заказчику про НДС ничего не показываем');
   assert.equal((await call(ann, 'PATCH', `/requests/${id}`, { vatInvoice: false })).statusCode, 403);
   // Разово без НДС, потом снова с НДС: в истории оба переключения.
   assert.equal((await call(phil, 'PATCH', `/requests/${id}`, { vatInvoice: false })).statusCode, 200);
   assert.equal((await call(phil, 'PATCH', `/requests/${id}`, { vatInvoice: true })).statusCode, 200);
+  assert.ok((await call(phil, 'GET', `/requests/${id}`)).json().history.some((h: { text: string }) => /НДС/.test(h.text)));
+  assert.ok(!(await call(ann, 'GET', `/requests/${id}`)).json().history.some((h: { text: string }) => /НДС/.test(h.text)), 'и в истории тоже');
   assert.equal((await call(phil, 'GET', `/requests/${id}`)).json().history.filter((h: { text: string }) => /счёт с НДС/.test(h.text)).length, 2);
 
   assert.equal((await call(phil, 'POST', `/requests/${id}/status`, { to: 'confirm' })).statusCode, 200);

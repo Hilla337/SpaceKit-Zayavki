@@ -62,7 +62,7 @@ export function registerAuthRoutes(app: FastifyInstance, deps: Deps, clock: () =
   const bad = (reply: FastifyReply, code: number, error: string) => reply.code(code).send({ error });
 
   // ---- регистрация заказчика: отдельная новая компания в статусе «ожидает» ----
-  app.post<{ Body: { phone: string; password: string; name: string; company: string } }>(
+  app.post<{ Body: { phone: string; password: string; name: string; company: string; position?: 'company_head' | 'project_head' } }>(
     '/auth/register',
     {
       schema: {
@@ -70,7 +70,7 @@ export function registerAuthRoutes(app: FastifyInstance, deps: Deps, clock: () =
           type: 'object',
           required: ['phone', 'password', 'name', 'company'],
           additionalProperties: false,
-          properties: { phone: PHONE, password: PASSWORD, name: { type: 'string', minLength: 1, maxLength: 120 }, company: { type: 'string', minLength: 1, maxLength: 160 } },
+          properties: { phone: PHONE, password: PASSWORD, name: { type: 'string', minLength: 1, maxLength: 120 }, company: { type: 'string', minLength: 1, maxLength: 160 }, position: { type: 'string', enum: ['company_head', 'project_head'] } },
         },
       },
     },
@@ -94,9 +94,9 @@ export function registerAuthRoutes(app: FastifyInstance, deps: Deps, clock: () =
         const hit = await findHintManager(q, company);
         if (hit) await assignCompany(q, companyId, hit.managerId);
         const u = await q.query<UserRow>(
-          `INSERT INTO users (phone, name, role, company_id, status, password_hash) VALUES ($1, $2, 'customer', $3, 'pending', $4)
+          `INSERT INTO users (phone, name, role, company_id, status, password_hash, position) VALUES ($1, $2, 'customer', $3, 'pending', $4, $5)
            RETURNING id, name, role, status, company_id`,
-          [phone, name, companyId, hash],
+          [phone, name, companyId, hash, req.body.position ?? 'company_head'],
         );
         return openSession(q, u.rows[0]!);
       });

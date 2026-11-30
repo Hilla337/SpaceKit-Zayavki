@@ -161,12 +161,12 @@
     var items = D.items.filter(function (i) { return i.requestId === r.id; });
     var o = r.objectId ? byId(D.objects, r.objectId) : null;
     var out = {
-      id: r.id, status: r.status, companyId: c.id, companyName: c.name, managerId: c.managerId, changeComment: r.change, vatInvoice: r.vat,
+      id: r.id, status: r.status, companyId: c.id, companyName: c.name, managerId: c.managerId, changeComment: r.change,
       createdAt: r.createdAt, updatedAt: r.updatedAt, object: o, items: items.map(function (i) { return presentItem(i, staff, prices); }),
       shipments: D.ships.filter(function (s) { return s.requestId === r.id; }).map(function (s) { return { number: s.number, at: s.at, itemIds: s.itemIds }; }),
-      history: D.hist.filter(function (h) { return h.requestId === r.id; }).map(function (h) { return { text: h.text, at: h.at }; }),
+      history: D.hist.filter(function (h) { return h.requestId === r.id && (staff || !/НДС/.test(h.text)); }).map(function (h) { return { text: h.text, at: h.at }; }),
     };
-    if (staff) out.msOrder = r.msOrder;
+    if (staff) { out.msOrder = r.msOrder; out.vatInvoice = r.vat; }
     if (prices) out.total = Math.round(items.reduce(function (s, i) { return s + (i.price || 0) * i.qty; }, 0) * 100) / 100;
     return out;
   }
@@ -210,7 +210,7 @@
       if (D.users.some(function (x) { return x.phone === phone; })) throw E(409, 'phone_taken');
       var c = { id: ++D.seq.company, name: q.body.company.trim(), status: 'pending', managerId: null, ms: null, vat: false };
       D.companies.push(c);
-      var u = { id: ++D.seq.user, name: q.body.name.trim(), role: 'customer', phone: phone, status: 'pending', companyId: c.id, sms: true, pw: q.body.password };
+      var u = { id: ++D.seq.user, name: q.body.name.trim(), role: 'customer', phone: phone, status: 'pending', companyId: c.id, sms: true, pw: q.body.password, position: q.body.position === 'project_head' ? 'project_head' : 'company_head' };
       D.users.push(u);
       return session(u);
     }, true],
@@ -228,7 +228,7 @@
     ['POST', /^\/me\/password$/, function (q, u) { if ((u.pw || DEMO_PASSWORD) !== q.body.oldPassword) throw E(401, 'invalid_credentials'); u.pw = q.body.newPassword; return { ok: true }; }],
     ['GET', /^\/companies\/(\d+)\/users$/, function (q, u, m) {
       var c = company(Number(m[1])); if (!c || !canViewCompany(u, c)) throw E(404, 'not_found'); if (!(u.role === 'admin' || c.managerId === u.id)) throw E(403, 'forbidden');
-      return D.users.filter(function (x) { return x.companyId === c.id; }).map(function (x) { return { id: x.id, name: x.name, phone: x.phone, status: x.status }; });
+      return D.users.filter(function (x) { return x.companyId === c.id; }).map(function (x) { return { id: x.id, name: x.name, phone: x.phone, status: x.status, position: x.position || null }; });
     }],
     ['GET', /^\/staff$/, function (q, u) { if (u.role !== 'admin') throw E(403, 'forbidden'); return D.users.filter(function (x) { return x.role !== 'customer'; }).map(function (x) { return { id: x.id, name: x.name, phone: x.phone, role: x.role, hasPassword: true }; }); }],
     ['GET', /^\/me$/, function (q, u) { return { id: u.id, name: u.name, role: u.role, status: u.status, companyId: u.companyId, unreadNotifications: D.notes.filter(function (n) { return n.userId === u.id && !n.read; }).length, smsEnabled: u.sms, smsAvailable: false }; }],
@@ -240,10 +240,12 @@
     ['GET', /^\/objects$/, function (q, u) { if (u.role !== 'customer') throw E(403, 'forbidden'); return D.objects.filter(function (o) { return o.companyId === u.companyId; }).slice().reverse(); }],
     ['GET', /^\/catalog\/pick$/, function (q, u) {
       // Каталог для заказчика: без цен, слова ищутся по отдельности.
-      var raw = (q.query.get('q') || '').toLowerCase(), words = raw.split(/\s+/).filter(Boolean);
+      var lc = function (t) { return t.toLowerCase().replace(/ё/g, 'е'); };
+      var raw = lc(q.query.get('q') || ''), words = raw.split(/\s+/).filter(Boolean);
       if (raw.replace(/\s/g, '').length < 2) return [];
-      return D.catalog.filter(function (c) { var n = c.name.toLowerCase(); return words.every(function (w) { return n.indexOf(w) >= 0; }); })
-        .slice(0, 20).map(function (c) { return { id: c.id, name: c.name, inStock: c.id % 4 !== 0 }; });
+      return D.catalog.filter(function (c) { var n = lc(c.name); return words.every(function (w) { return n.indexOf(w) >= 0; }); })
+        .sort(function (a, b) { return (lc(b.name).indexOf(words[0]) === 0) - (lc(a.name).indexOf(words[0]) === 0); })
+        .slice(0, 50).map(function (c) { return { id: c.id, name: c.name, inStock: c.id % 4 !== 0 }; });
     }],
     ['GET', /^\/catalog$/, function (q, u) {
       if (u.role !== 'manager' && u.role !== 'admin') throw E(403, 'forbidden');

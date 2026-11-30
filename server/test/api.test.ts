@@ -273,6 +273,13 @@ test('заказчик ищет товар в нашем каталоге (бе�
   assert.equal(found.statusCode, 200);
   assert.deepEqual(found.json(), [{ id: 1, name: 'Ротбанд 30 кг', inStock: null }]); // слова ищутся по отдельности, цены нет
   assert.deepEqual((await call(ann, 'GET', '/catalog/pick?q=р')).json(), []); // слишком коротко
+  // Регистр и ё не важны, и это не зависит от настроек базы; находятся все подходящие, а не один.
+  await db.query(`INSERT INTO catalog (ms_id, name, price) VALUES ('k1', 'Коллектор STOUT на 3 выхода', 10), ('k2', 'КОЛЛЕКТОР Valtec на 4 выхода', 10), ('k3', 'Шкаф коллекторный', 10), ('k4', 'Клей «Чёрный»', 10)`);
+  assert.deepEqual((await call(ann, 'GET', '/catalog/pick?q=' + encodeURIComponent('коллектор'))).json().map((c: { name: string }) => c.name),
+    ['Коллектор STOUT на 3 выхода', 'КОЛЛЕКТОР Valtec на 4 выхода', 'Шкаф коллекторный']);
+  assert.equal((await call(ann, 'GET', '/catalog/pick?q=' + encodeURIComponent('КОЛЛЕКТОР val'))).json().length, 1);
+  assert.equal((await call(ann, 'GET', '/catalog/pick?q=' + encodeURIComponent('черный'))).json().length, 1);
+  assert.equal((await call(admin, 'GET', '/catalog?q=' + encodeURIComponent('коллектор stout'))).json().length, 1);
   assert.deepEqual((await call(ann, 'GET', '/catalog/pick?q=' + encodeURIComponent('100%'))).json(), []);
   assert.equal((await app.inject({ method: 'GET', url: '/catalog/pick?q=грунт' })).statusCode, 401);
 

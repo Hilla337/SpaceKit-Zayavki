@@ -2,6 +2,7 @@
 'use strict';
 
 // ---------- справочники ----------
+var POSITIONS = { company_head: 'Руководитель компании', project_head: 'Руководитель проекта' };
 var ST = { new: 'Новая', work: 'В обработке', confirm: 'На подтверждении', assembly: 'На сборке', partial: 'Частично отгружена', shipped: 'Отгружена', cancelled: 'Отменена' };
 var CO_ST = { pending: 'ждёт подтверждения', approved: 'подтверждена', blocked: 'заблокирована' };
 var ROLE = { customer: 'Заказчик', manager: 'Менеджер', picker: 'Сборщик', admin: 'Админ' };
@@ -186,7 +187,7 @@ function coPeople(companyId) {
   if (box.innerHTML) { box.innerHTML = ''; return; }
   api('GET', '/companies/' + companyId + '/users').then(function (l) {
     box.innerHTML = '<div class="ms" style="margin-top:8px">' + (l.length ? l.map(function (u) {
-      return '<div class="row" style="padding:4px 0"><span class="sp">' + esc(u.name) + ' <span class="xs">' + esc(u.phone || 'без телефона') + (u.status === 'pending' ? ' · ждёт подтверждения' : '') + '</span></span><button class="btn sm" data-act="resetCode" data-id="' + u.id + '" data-name="' + esc(u.name) + '">' + ic('key') + 'Код сброса пароля</button></div>';
+      return '<div class="row" style="padding:4px 0"><span class="sp">' + esc(u.name) + ' <span class="xs">' + (POSITIONS[u.position] ? POSITIONS[u.position] + ' · ' : '') + esc(u.phone || 'без телефона') + (u.status === 'pending' ? ' · ждёт подтверждения' : '') + '</span></span><button class="btn sm" data-act="resetCode" data-id="' + u.id + '" data-name="' + esc(u.name) + '">' + ic('key') + 'Код сброса пароля</button></div>';
     }).join('') : '<div class="xs">Пока никто не зарегистрирован</div>') + '</div>';
   }).catch(fail);
 }
@@ -346,6 +347,7 @@ function viewLogin(step, info) {
     h += '<h1 style="margin-top:0">Регистрация</h1><div class="note">После регистрации менеджер подтвердит вашу компанию, и можно будет создавать заявки</div>' + phoneField +
       '<div class="f"><label>Ваше имя <i>*</i></label><input id="pname" autocomplete="name"></div>' +
       '<div class="f"><label>Компания <i>*</i></label><input id="pcompany" autocomplete="organization"></div>' +
+      '<div class="f"><label>Ваша роль <i>*</i></label><select id="ppos">' + Object.keys(POSITIONS).map(function (k) { return '<option value="' + k + '">' + POSITIONS[k] + '</option>'; }).join('') + '</select></div>' +
       '<div class="f"><label>Пароль <i>*</i> <span class="xs">не короче 6 символов</span></label><input id="pass" type="password" autocomplete="new-password"></div>' +
       '<div class="f"><label>Пароль ещё раз <i>*</i></label><input id="pass2" type="password" autocomplete="new-password"></div>' +
       '<button class="btn pri full" data-act="doRegister">Зарегистрироваться</button><div class="btns"><button class="btn sm" data-act="toLogin">' + ic('back') + 'У меня уже есть пароль</button></div>';
@@ -366,7 +368,7 @@ function phoneVal() { var p = $('phone').value.trim(); S.login.phone = p; return
 function samePass() { if ($('pass').value.length < 6) { toast('Пароль не короче 6 символов', true); return false; } if ($('pass').value !== $('pass2').value) { toast('Пароли не совпадают', true); return false; } return true; }
 function doLogin() { api('POST', '/auth/login', { phone: phoneVal(), password: $('pass').value }).then(loggedIn).catch(fail); }
 function doRegister() {
-  var b = { phone: phoneVal(), name: $('pname').value.trim(), company: $('pcompany').value.trim(), password: $('pass').value };
+  var b = { phone: phoneVal(), name: $('pname').value.trim(), company: $('pcompany').value.trim(), password: $('pass').value, position: $('ppos').value };
   if (!b.name || !b.company) return toast('Заполните имя и компанию', true);
   if (!samePass()) return;
   api('POST', '/auth/register', b).then(loggedIn).catch(fail);
@@ -398,7 +400,7 @@ function viewList() {
   api('GET', '/requests').then(function (rows) {
     var groups = role === 'customer' || role === 'picker'
       ? [['all', 'Все', null]]
-      : [['active', 'В работе', ['new', 'work', 'confirm']], ['new', 'Новые', ['new']], ['work', 'В обработке', ['work']], ['confirm', 'На подтверждении', ['confirm']], ['floor', 'Сборка', ['assembly', 'partial']], ['done', 'Закрытые', ['shipped', 'cancelled']], ['all', 'Все', null]];
+      : [['active', 'Создано', ['new', 'work', 'confirm']], ['new', 'Новые', ['new']], ['work', 'В обработке', ['work']], ['confirm', 'На подтверждении', ['confirm']], ['floor', 'Сборка', ['assembly', 'partial']], ['done', 'Закрытые', ['shipped', 'cancelled']], ['all', 'Все', null]];
     var g = groups.filter(function (x) { return x[0] === tab; })[0] || groups[0];
     var list = rows.filter(function (r) { return !g[2] || g[2].indexOf(r.status) >= 0; });
     var h = '<div class="wrap wide"><div class="row"><h1 class="sp">' + (role === 'picker' ? 'Сборка и отгрузка' : 'Заявки') + '</h1>' + (role === 'customer' ? '<button class="btn pri" data-go="#/new">' + ic('plus') + 'Новая заявка</button>' : '') + '</div>';
@@ -424,7 +426,9 @@ function pushNudge() {
 }
 
 // ---------- новая заявка (заказчик) ----------
-function newDraft() { return { objectId: null, obj: { lift: '' }, text: '', items: [] }; }
+// В списках выбора нет «не выбрано»: сразу стоит первое допустимое значение.
+var OBJ_SELECT = { lift: LIFT, parking: ['есть', 'нет'], pass: ['нужен', 'не нужен'] };
+function newDraft() { return { objectId: null, obj: { lift: LIFT[0], parking: OBJ_SELECT.parking[0], pass: OBJ_SELECT.pass[0] }, items: [] }; }
 function viewNew() {
   if (!S.draft) S.draft = newDraft();
   api('GET', '/objects').then(function (objs) { S.objects = objs; renderNew(); }).catch(fail);
@@ -432,22 +436,17 @@ function viewNew() {
 function renderNew() {
   var d = S.draft, objs = S.objects || [];
   var h = '<div class="wrap"><h1>Новая заявка</h1>';
-  h += '<h2>Товары</h2><div class="card"><div class="pick"><input class="inp" id="custCat" placeholder="Поиск по каталогу: коллектор, ротбанд…" autocomplete="off" enterkeyhint="search"><div id="ddCust"></div></div></div>';
-  h += '<div class="card paste"><div class="f">' +
-    '<textarea id="itemsText" rows="3" placeholder="Или вставьте список товаров текстом либо загрузите смету Петровича (.xls)">' + esc(d.text) + '</textarea></div>' +
-    '<div class="row" style="flex-wrap:wrap"><button class="btn sm" data-act="parseItems">Добавить из текста</button>' +
-    '<button class="btn sm" data-act="pickSheet">' + ic('clip') + ' Загрузить файл Excel</button></div></div>';
+  h += '<h2>Товары</h2><div class="card paste"><div class="pick"><div class="row"><input class="inp sp" id="custCat" placeholder="Каталог или смета Петровича" autocomplete="off" enterkeyhint="search">' +
+    '<button class="cb" data-act="pickSheet" title="Загрузить смету Петровича (.xls)" aria-label="Загрузить смету Петровича">' + ic('clip') + '</button></div><div id="ddCust"></div></div></div>';
   if (d.items.length) {
     h += '<div style="margin-top:8px">' + d.items.map(function (it, i) {
-      return '<div class="pos"><div class="row"><input class="inp sp" data-item="' + i + '" data-k="name" value="' + esc(it.name) + '">' +
+      return '<div class="pos"><div class="row"><b class="sp">' + esc(it.name) + '</b>' +
         '<button class="btn sm bad" data-act="delItem" data-i="' + i + '" title="Убрать" aria-label="Убрать">' + ic('x') + '</button></div>' +
         '<div class="row" style="margin-top:6px"><input class="inp" style="width:110px" type="number" min="0" step="any" data-item="' + i + '" data-k="qty" value="' + esc(it.qty) + '">' +
         '<select class="inp" style="width:90px" data-item="' + i + '" data-k="unit">' + UNITS.map(function (u) { return '<option' + (it.unit === u ? ' selected' : '') + '>' + u + '</option>'; }).join('') + '</select>' +
         (it.skuId ? '<span class="tag ok">из каталога</span>' : '') +
         (it.store ? '<span class="tag acc">' + esc(it.store) + (it.code ? ' · ' + esc(it.code) : '') + '</span>' : '') + '</div></div>';
-    }).join('') + '</div><button class="btn sm" data-act="addItem">' + ic('plus') + 'Позиция</button>';
-  } else {
-    h += '<div class="btns"><button class="btn sm" data-act="addItem">' + ic('plus') + 'Добавить позицию вручную</button></div>';
+    }).join('') + '</div>';
   }
   h += '<h2>Объект</h2>';
   if (objs.length) {
@@ -458,9 +457,9 @@ function renderNew() {
   if (d.objectId === null) {
     h += '<div class="card"><div class="grid">' + OBJ_F.map(function (f) {
       var k = f[0], v = d.obj[k] || '', lab = '<label>' + f[1] + (f[2] ? ' <i>*</i>' : '') + '</label>';
-      if (k === 'lift') return '<div class="f">' + lab + '<select data-obj="lift"><option value="">не выбрано</option>' + LIFT.map(function (l) { return '<option' + (v === l ? ' selected' : '') + '>' + l + '</option>'; }).join('') + '</select></div>';
+      if (OBJ_SELECT[k]) return '<div class="f">' + lab + '<select data-obj="' + k + '">' + OBJ_SELECT[k].map(function (l) { return '<option' + (v === l ? ' selected' : '') + '>' + l + '</option>'; }).join('') + '</select></div>';
       if (k === 'dominfo') return '<div class="f span2">' + lab + '<textarea rows="2" data-obj="dominfo">' + esc(v) + '</textarea></div>';
-      return '<div class="f">' + lab + '<input data-obj="' + k + '" value="' + esc(v) + '"' + (k === 'parking' ? ' placeholder="есть / нет"' : k === 'pass' ? ' placeholder="нужен / не нужен"' : '') + '></div>';
+      return '<div class="f">' + lab + '<input data-obj="' + k + '" value="' + esc(v) + '"></div>';
     }).join('') + '</div></div>';
   }
   h += '<div class="btns"><button class="btn pri full" data-act="submitNew">Отправить заявку</button></div></div>';
@@ -513,22 +512,28 @@ function parseLine(l) {
   return { name: name, qty: qty || 1, unit: unit, url: url || '', store: p.store, code: p.code, cart: !!p.cart };
 }
 
-// Разбор вставленного текста в позиции: список по строкам (название, количество, единица, ссылка).
-// Вызывается сразу при вставке, по кнопке и перед отправкой (silent — без сообщений).
-function parseDraftText(text, silent) {
-  text = text || '';
-  var rows = text.split(/\n+/).filter(function (l) { return l.trim(); });
-  if (!rows.length) { if (!silent) toast('Вставьте список товаров', true); return 0; }
-  var parsed = rows.map(parseLine).filter(Boolean), cartLink = parsed.some(function (x) { return x.cart; });
-  var items = parsed.map(function (x) { var y = Object.assign({}, x); delete y.cart; if (x.cart) y.note = 'Ссылка на корзину или смету Петровича: ' + x.url; return y; });
-  if (!items.length) { if (!silent) toast('Не нашёл товаров в тексте', true); return 0; }
-  S.draft.items = S.draft.items.concat(items); S.draft.text = '';
-  if (silent) return items.length;
+// Вставили в поле поиска несколько строк: это смета. Скопированные из Excel ячейки разбираем как таблицу,
+// обычный текст — по строкам (название, количество, единица, ссылка на товар Петровича).
+function importPastedText(text) {
+  var bytes = new TextEncoder().encode(text);
+  window.SKSheet.readTable(bytes).then(function (rows) {
+    var cols = window.SKSheet.findColumns(rows), items, cartLink = false;
+    if (cols) items = window.SKSheet.tableRows(rows, cols).map(function (r) { return sheetItem(r, cols.petrovich); });
+    else {
+      var parsed = text.split(/\n+/).map(parseLine).filter(Boolean);
+      cartLink = parsed.some(function (x) { return x.cart; });
+      items = parsed.map(function (x) { var y = Object.assign({}, x); delete y.cart; if (x.cart) y.note = 'Ссылка на корзину или смету Петровича: ' + x.url; return y; });
+    }
+    if (!items.length) return toast('Не нашёл товаров в тексте', true);
+    addDraftItems(items, 'Добавлено позиций: ' + items.length + '. Проверьте количество');
+    if (cartLink) ask('Корзину или смету по ссылке прочитать нельзя', { text: 'Сайт Петровича не разрешает приложениям открывать корзины и сметы. Сохраните смету, скачайте её («Сметы» → смета → «Скачать») и загрузите файл скрепкой в поле поиска. Ссылку мы сохранили: менеджер сможет открыть её', ok: 'Понятно', cancel: 'Закрыть' });
+  }).catch(function () { toast('Не получилось разобрать текст', true); });
+}
+function addDraftItems(items, msg) {
+  S.draft.items = S.draft.items.concat(items);
   renderNew();
   var box = document.querySelector('.pos'); if (box) box.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
-  if (cartLink) ask('Корзину или смету по ссылке прочитать нельзя', { text: 'Сайт Петровича не разрешает приложениям открывать корзины и сметы. Сохраните смету, скачайте её («Сметы» → смета → «Скачать») и загрузите файл кнопкой «Загрузить файл Excel». Ссылку мы сохранили: менеджер сможет открыть её', ok: 'Понятно', cancel: 'Закрыть' });
-  else toast('Добавлено позиций: ' + items.length + '. Проверьте количество');
-  return items.length;
+  toast(msg);
 }
 
 // Файл сметы Петровича (.xls из «Сметы» → «Скачать») или своя таблица (.xlsx, .csv) → позиции заявки.
@@ -555,22 +560,15 @@ function importSheet(file) {
   file.arrayBuffer().then(function (ab) { return window.SKSheet.readTable(ab); }).then(function (rows) {
     var cols = window.SKSheet.findColumns(rows);
     // Таблица без заголовков — разбираем её строки как обычный список.
-    if (!cols) return parseDraftText(rows.map(function (r) { return r.filter(function (c) { return c !== ''; }).join(' '); }).join('\n'));
-    var items = window.SKSheet.tableRows(rows, cols).map(function (r) { return sheetItem(r, cols.petrovich); });
+    var items = cols ? window.SKSheet.tableRows(rows, cols).map(function (r) { return sheetItem(r, cols.petrovich); })
+      : rows.map(function (r) { return parseLine(r.filter(function (c) { return c !== ''; }).join(' ')); }).filter(Boolean).map(function (x) { delete x.cart; return x; });
     if (!items.length) return toast('В файле не нашёл товаров с количеством', true);
-    S.draft.text = ($('itemsText') || {}).value || S.draft.text;
-    S.draft.items = S.draft.items.concat(items);
-    renderNew();
-    var box = document.querySelector('.pos'); if (box) box.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
-    toast((cols.petrovich ? 'Смета Петровича: ' : 'Из файла: ') + items.length + ' поз. Проверьте количество');
-  }).catch(function () { toast('Не получилось прочитать файл. Скачайте смету заново или вставьте список текстом', true); });
+    addDraftItems(items, (cols && cols.petrovich ? 'Смета Петровича: ' : 'Из файла: ') + items.length + ' поз. Проверьте количество');
+  }).catch(function () { toast('Не получилось прочитать файл. Скачайте смету у Петровича заново', true); });
 }
 (function () { var f = document.createElement('input'); f.type = 'file'; f.id = 'sheetIn'; f.accept = '.xls,.xlsx,.csv,application/vnd.ms-excel,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,text/csv'; f.hidden = true; document.body.appendChild(f); })();
 
 function submitNew() {
-  // Текст, который остался в поле и не был разобран, тоже идёт в заявку.
-  var left = $('itemsText') ? $('itemsText').value : '';
-  if (left.trim()) parseDraftText(left, true);
   var d = S.draft;
   var items = d.items.filter(function (i) { return i.name.trim(); }).map(function (i) {
     var x = { name: i.name.trim().slice(0, 300), qty: Number(i.qty) > 0 ? Number(i.qty) : 1, unit: i.unit };
@@ -581,7 +579,7 @@ function submitNew() {
     if (i.note) x.note = String(i.note).slice(0, 500);
     return x;
   });
-  if (!items.length) return toast('Добавьте хотя бы одну позицию', true);
+  if (!items.length) { toast('Добавьте товары: найдите их в каталоге или загрузите смету', true); var cc = $('custCat'); if (cc) cc.focus(); return; }
   var body = { items: items };
   if (d.objectId) body.objectId = d.objectId;
   else {
@@ -639,13 +637,14 @@ function renderRequest() {
   if (own) {
     if (r.status === 'new') a.push(btn('pri', 'Взять в работу', 'status', 'work'));
     if (r.status === 'work') a.push(btn('pri', 'Отправить на подтверждение', 'status', 'confirm'));
-    if (r.status === 'confirm') a.push(btn('', 'Подтвердить по телефону', 'status', 'assembly'));
+    if (r.status === 'confirm') a.push(btn('', 'Согласовано с клиентом', 'status', 'assembly'));
     if (['new', 'work', 'confirm'].indexOf(r.status) >= 0) a.push('<label class="row xs" style="margin-left:4px;cursor:pointer"><input type="checkbox" data-act="vat"' + (r.vatInvoice ? ' checked' : '') + '> счёт с НДС</label>');
     if (['new', 'work', 'confirm', 'assembly'].indexOf(r.status) >= 0) a.push(btn('bad', 'Отменить', 'cancel'));
   }
   if (shipping) {
     var n = Object.keys(S.sel).filter(function (k) { return S.sel[k]; }).length;
-    a.unshift(btn('acc', 'Отгрузить всё оставшееся', 'ship', 'all'));
+    // Пока ничего не отмечено — просто «Отгрузить» (уйдёт всё оставшееся); отметили позиции — выборочная отгрузка.
+    a.unshift(btn(n ? 'acc' : 'pri', n ? 'Отгрузить всё оставшееся' : 'Отгрузить', 'ship', 'all'));
     if (n) a.unshift(btn('pri', 'Отгрузить выбранные (' + n + ')', 'ship', 'sel'));
   }
   if (a.length) h += '<div class="btns">' + a.join('') + '</div>';
@@ -688,7 +687,7 @@ function custCatalogSearch(input) {
       S.custFound = l;
       $('ddCust').innerHTML = '<div class="dd">' + (l.length ? l.map(function (c) {
         return '<div data-act="custPick" data-sku="' + c.id + '">' + esc(c.name) + (c.inStock === true ? ' <span class="tag ok">в наличии</span>' : c.inStock === false ? ' <span class="tag">под заказ</span>' : '') + '</div>';
-      }).join('') : '<div class="xs">В каталоге не нашлось. Впишите товар в поле ниже, менеджер подберёт</div>') + '</div>';
+      }).join('') : '<div class="xs">В каталоге не нашлось. Попробуйте другое слово или напишите менеджеру в переписке после отправки заявки</div>') + '</div>';
     }).catch(fail);
   }, 200);
 }
@@ -697,7 +696,6 @@ function custPick(id) {
   var same = S.draft.items.filter(function (it) { return it.skuId === id; })[0];
   if (same) same.qty = (Number(same.qty) || 0) + 1;
   else S.draft.items.push({ name: c.name, qty: 1, unit: 'шт', skuId: id });
-  S.draft.text = ($('itemsText') || {}).value || S.draft.text;
   S.custFound = [];
   renderNew();
   // Сразу к количеству: поиск очищен, курсор в поле количества выбранного товара.
@@ -1027,8 +1025,10 @@ document.addEventListener('dblclick', function (ev) {
 
 // Вставили корзину или список в поле товаров — разбираем сразу, без кнопки.
 document.addEventListener('paste', function (ev) {
-  if (ev.target.id !== 'itemsText' || !S.draft) return;
-  setTimeout(function () { var t = $('itemsText'); if (t && t.value.trim()) parseDraftText(t.value); }, 0);
+  if (ev.target.id !== 'custCat' || !S.draft || !ev.clipboardData) return;
+  var f = ev.clipboardData.files && ev.clipboardData.files[0], text = ev.clipboardData.getData('text') || '';
+  if (f) { ev.preventDefault(); return importSheet(f); }
+  if (/\n/.test(text.trim())) { ev.preventDefault(); importPastedText(text); }
 });
 
 document.addEventListener('input', function (ev) {
@@ -1085,7 +1085,7 @@ function renderCompanies() {
     if (own && c.status === 'pending') acts.push('<button class="btn sm pri" data-act="approve" data-id="' + c.id + '">Подтвердить компанию</button>');
     if (own) acts.push('<button class="btn sm" data-act="coPeople" data-id="' + c.id + '">' + ic('users') + 'Люди и пароли</button>');
     if (own) acts.push('<label class="row xs" style="cursor:pointer"><input type="checkbox" data-act="coVat" data-id="' + c.id + '"' + (c.vatInvoice ? ' checked' : '') + '> счёт с НДС</label>');
-    if (me.role === 'admin' && S.managers) acts.push('<label class="row xs">Ведёт: <select class="inp" style="width:auto;padding:5px 8px" data-act="reassign" data-id="' + c.id + '"><option value="">никто</option>' + S.managers.map(function (m) { return '<option value="' + m.id + '"' + (m.id === c.managerId ? ' selected' : '') + '>' + esc(m.name) + '</option>'; }).join('') + '</select></label>');
+    if (me.role === 'admin' && S.managers) acts.push('<label class="row xs">Ведёт: <select class="inp" style="width:auto;padding:5px 8px" data-act="reassign" data-id="' + c.id + '">' + (c.managerId ? '' : '<option value="">не назначен</option>') + S.managers.map(function (m) { return '<option value="' + m.id + '"' + (m.id === c.managerId ? ' selected' : '') + '>' + esc(m.name) + '</option>'; }).join('') + '</select></label>');
     return '<div class="card" style="cursor:default"><div class="row"><b class="sp">' + esc(c.name) + '</b><span class="pill p-' + c.status + '">' + esc(CO_ST[c.status]) + '</span></div>' +
       '<div class="s">' + (c.managerName ? 'Ведёт: ' + esc(c.managerName) : '<span class="tag warn">не распределён</span>') + ' · МойСклад: ' + (c.msCounterpartyId ? '<span class="tag ok">контрагент связан</span>' : '<span class="tag warn">контрагент не выбран</span>') + '</div>' +
       (own ? '<div class="pick" style="margin-top:8px"><input class="inp" data-cp="' + c.id + '" placeholder="' + (c.msCounterpartyId ? 'Сменить контрагента МойСклад…' : 'Найти контрагента в МойСклад…') + '" autocomplete="off"><div id="cp' + c.id + '"></div></div>' : '') +
@@ -1152,10 +1152,8 @@ document.addEventListener('click', function (ev) {
     case 'toggleSms': return api('PATCH', '/me', { smsEnabled: !S.me.smsEnabled }).then(function (x) { S.me.smsEnabled = x.smsEnabled; viewSettings(); }).catch(fail);
     case 'listTab': S.listTab = el.getAttribute('data-tab'); return viewList();
     case 'pickObj': S.draft.objectId = el.value ? Number(el.value) : null; return renderNew();
-    case 'parseItems': return parseDraftText($('itemsText').value);
     case 'pickSheet': return $('sheetIn').click();
     case 'custPick': return custPick(Number(el.getAttribute('data-sku')));
-    case 'addItem': S.draft.text = ($('itemsText') || {}).value || S.draft.text; S.draft.items.push({ name: '', qty: 1, unit: 'шт' }); return renderNew();
     case 'delItem': S.draft.items.splice(Number(el.getAttribute('data-i')), 1); return renderNew();
     case 'submitNew': return submitNew();
     case 'status': return api('POST', '/requests/' + r.id + '/status', { to: arg }).then(function () { toast(arg === 'assembly' ? 'Заявка подтверждена и передана на сборку' : arg === 'confirm' ? 'Отправлено заказчику на подтверждение' : 'Готово'); return reloadReq(); }).catch(fail);
@@ -1208,7 +1206,6 @@ document.addEventListener('input', function (ev) {
   if (el.hasAttribute('data-cp')) return cpSearch(el);
   if (el.hasAttribute('data-obj')) { S.draft.obj[el.getAttribute('data-obj')] = el.value; return; }
   if (el.hasAttribute('data-item') && el.hasAttribute('data-k')) { S.draft.items[Number(el.getAttribute('data-item'))][el.getAttribute('data-k')] = el.value; return; }
-  if (el.id === 'itemsText' && S.draft) S.draft.text = el.value;
 });
 
 document.addEventListener('keydown', function (ev) {

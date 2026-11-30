@@ -184,7 +184,7 @@ export function registerCompanyRoutes(app: FastifyInstance, deps: Deps, _clock: 
     const c = await loadCompany(db, id);
     if (!c || !canViewCompany(u, toInfo(c))) return reply.code(404).send({ error: 'not_found' });
     if (!canApproveCompany(u, toInfo(c))) return reply.code(403).send({ error: 'forbidden' });
-    const r = await db.query<{ id: number; name: string; phone: string | null; status: string }>(`SELECT id, name, phone, status FROM users WHERE company_id = $1 ORDER BY id`, [id]);
+    const r = await db.query<{ id: number; name: string; phone: string | null; status: string; position: string | null }>(`SELECT id, name, phone, status, position FROM users WHERE company_id = $1 ORDER BY id`, [id]);
     return r.rows;
   });
 

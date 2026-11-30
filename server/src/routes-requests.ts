@@ -106,6 +106,18 @@ const STATUS_LABEL: Partial<Record<RequestStatus, string>> = {
   cancelled: 'отменил(а) заявку',
 };
 
+// Поиск по названию без учёта регистра, который не зависит от настроек базы: в базе с локалью «C»
+// (так бывает в контейнере) ILIKE и lower() не понимают русские буквы, и «коллектор» не находил «Коллектор».
+// Поэтому буквы приводим к строчным сами: в запросе через translate, в словах поиска через toLowerCase; ё = е.
+const UPPER = 'АБВГДЕЁЖЗИЙКЛМНОПРСТУФХЦЧШЩЪЫЬЭЮЯёABCDEFGHIJKLMNOPQRSTUVWXYZ';
+const LOWER = 'абвгдеежзийклмнопрстуфхцчшщъыьэюяеabcdefghijklmnopqrstuvwxyz';
+const NAME_LC = `translate(name, '${UPPER}', '${LOWER}')`;
+/** Слова запроса: строчные, ё → е, спецсимволы LIKE экранированы. Каждое слово ищется отдельно. */
+function searchWords(q: string | undefined): string[] {
+  return (q ?? '').trim().slice(0, 100).toLowerCase().replace(/ё/g, 'е').split(/\s+/).filter((w) => w.length > 0).slice(0, 6)
+    .map((w) => w.replace(/[\\%_]/g, (m) => `\\${m}`));
+}
+
 export function registerRequestRoutes(app: FastifyInstance, deps: Deps): void {
   const { db } = deps;
 
@@ -344,8 +356,7 @@ export function registerRequestRoutes(app: FastifyInstance, deps: Deps): void {
       companyName: r.company_name,
       managerId: r.manager_id,
       changeComment: r.change_comment,
-      vatInvoice: r.vat_invoice,
-      ...(staff ? { msOrder: r.ms_order_name } : {}),
+      ...(staff ? { vatInvoice: r.vat_invoice, msOrder: r.ms_order_name } : {}),
       createdAt: r.created_at,
       updatedAt: r.updated_at,
       object: obj
@@ -373,7 +384,7 @@ export function registerRequestRoutes(app: FastifyInstance, deps: Deps): void {
         at: x.created_at,
         itemIds: shipItems.rows.filter((si) => si.shipment_id === x.id).map((si) => si.item_id),
       })),
-      history: history.rows.map((h) => ({ text: h.text, at: h.created_at })),
+      history: history.rows.filter((h) => staff || !/НДС/.test(h.text)).map((h) => ({ text: h.text, at: h.created_at })),
     };
   });
 
@@ -563,13 +574,14 @@ export function registerRequestRoutes(app: FastifyInstance, deps: Deps): void {
     const u = req.user!;
     if (u.status !== 'approved') return reply.code(403).send({ error: 'forbidden' });
     // Каждое слово ищется отдельно: «коллектор 4» найдёт «Коллектор ... 4 выхода».
-    const words = (req.query.q ?? '').trim().slice(0, 100).split(/\s+/).filter((w) => w.length > 0).slice(0, 6)
-      .map((w) => `%${w.replace(/[\\%_]/g, (m) => `\\${m}`)}%`);
-    if (words.length === 0 || (req.query.q ?? '').replace(/\s/g, '').length < 2) return [];
-    const where = words.map((_, i) => `name ILIKE $${i + 1}`).join(' AND ');
+    const words = searchWords(req.query.q);
+    if (words.length === 0 || words.join('').length < 2) return [];
+    const where = words.map((_, i) => `${NAME_LC} LIKE $${i + 1}`).join(' AND ');
     const r = await db.query<{ id: number; name: string; stock: string | null }>(
-      `SELECT id, name, stock FROM catalog WHERE ${where} ORDER BY (stock > 0) DESC NULLS LAST, length(name), name LIMIT 20`,
-      words,
+      // Сначала названия, которые начинаются с первого слова, затем то, что в наличии.
+      `SELECT id, name, stock FROM catalog WHERE ${where}
+       ORDER BY (${NAME_LC} LIKE $${words.length + 1}) DESC, (stock > 0) DESC NULLS LAST, length(name), name LIMIT 50`,
+      [...words.map((w) => `%${w}%`), `${words[0]}%`],
     );
     return r.rows.map((c) => ({ id: c.id, name: c.name, inStock: c.stock === null ? null : Number(c.stock) > 0 }));
   });
@@ -578,11 +590,12 @@ export function registerRequestRoutes(app: FastifyInstance, deps: Deps): void {
   app.get<{ Querystring: { q?: string } }>('/catalog', { preHandler: app.authenticate }, async (req, reply) => {
     const u = req.user!;
     if (u.status !== 'approved' || (u.role !== 'manager' && u.role !== 'admin')) return reply.code(403).send({ error: 'forbidden' });
-    const term = (req.query.q ?? '').trim().slice(0, 100).replace(/[\\%_]/g, (m) => `\\${m}`);
+    const words = searchWords(req.query.q);
+    const where = words.length ? words.map((_, i) => `${NAME_LC} LIKE $${i + 1}`).join(' AND ') : 'true';
     const r = await db.query<{ id: number; store: string; store_code: string | null; name: string; price: string; stock: string | null }>(
       // Сначала то, что есть в наличии, потом остальное.
-      `SELECT id, store, store_code, name, price, stock FROM catalog WHERE name ILIKE $1 ORDER BY (stock > 0) DESC NULLS LAST, name LIMIT 30`,
-      [`%${term}%`],
+      `SELECT id, store, store_code, name, price, stock FROM catalog WHERE ${where} ORDER BY (stock > 0) DESC NULLS LAST, name LIMIT 30`,
+      words.map((w) => `%${w}%`),
     );
     return r.rows.map((c) => ({ id: c.id, store: c.store, storeCode: c.store_code, name: c.name, price: Number(c.price), stock: c.stock === null ? null : Number(c.stock) }));
   });
