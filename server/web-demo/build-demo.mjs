@@ -11,8 +11,6 @@ const logo = 'data:image/png;base64,' + readFileSync(web('logo.png')).toString('
 const safe = (js) => js.replace(/<\/script/gi, '<\\/script');
 
 const html = `<title>SpaceKit Заявки</title>
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
 <style>
 ${css.replaceAll('/logo.png', logo)}
 body{min-height:100vh}

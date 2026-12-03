@@ -240,11 +240,31 @@ function pushBlock(state) {
 function isStaff() { return S.me && (S.me.role === 'manager' || S.me.role === 'admin'); }
 
 // ---------- API ----------
+// Кнопка, которую только что нажали: пока её запрос идёт, на ней крутится индикатор и повторно её не нажать.
+var lastBtn = null;
+function busyBtn(p) {
+  var b = lastBtn && Date.now() - lastBtn.at < 400 && document.body.contains(lastBtn.el) ? lastBtn.el : null;
+  lastBtn = null;
+  if (!b) return p;
+  b.classList.add('busy'); b.disabled = true;
+  var done = function () { b.classList.remove('busy'); b.disabled = false; };
+  p.then(done, done);
+  return p;
+}
+// Любой запрос к серверу: если ответа нет 25 секунд (плохая связь), говорим об этом, а не висим молча.
+function net(url, opt, ms) {
+  var ctl = window.AbortController ? new AbortController() : null, tm;
+  if (ctl) { opt.signal = ctl.signal; tm = setTimeout(function () { ctl.abort(); }, ms || 25000); }
+  return busyBtn(fetch(url, opt).then(function (r) { clearTimeout(tm); return r; }, function (e) {
+    clearTimeout(tm);
+    throw new Error(e && e.name === 'AbortError' ? 'Сервер не ответил. Проверьте интернет и попробуйте ещё раз' : 'Нет связи с сервером. Проверьте интернет и попробуйте ещё раз');
+  }));
+}
 function api(method, url, body) {
   var h = { };
   if (S.token) h.Authorization = 'Bearer ' + S.token;
   if (body !== undefined) h['Content-Type'] = 'application/json';
-  return fetch(url, { method: method, headers: h, body: body === undefined ? undefined : JSON.stringify(body) }).then(function (r) {
+  return net(url, { method: method, headers: h, body: body === undefined ? undefined : JSON.stringify(body) }).then(function (r) {
     if (r.status === 204) return null;
     return r.json().catch(function () { return {}; }).then(function (j) {
       if (r.status === 401 && url.indexOf('/auth/') !== 0) { logoutLocal(); throw new Error(ERR.unauthorized); }
@@ -363,7 +383,7 @@ function viewLogin(step, info) {
   var f = $('phone'); if (f && f.value && $(step === 'register' ? 'pname' : step === 'reset' ? 'rcode' : 'pass')) f = $(step === 'register' ? 'pname' : step === 'reset' ? 'rcode' : 'pass');
   if (f) f.focus();
 }
-function loggedIn(r) { S.token = r.token; store('token', r.token); S.me = null; S.notes = []; S.notesOpen = false; S._notesLoaded = false; S.listTab = null; S.managers = null; S.staff = null; go('#/'); boot(); }
+function loggedIn(r) { $('toast').className = 'toast'; S.token = r.token; store('token', r.token); S.me = null; S.notes = []; S.notesOpen = false; S._notesLoaded = false; S.listTab = null; S.managers = null; S.staff = null; go('#/'); boot(); }
 function phoneVal() { var p = $('phone').value.trim(); S.login.phone = p; return p; }
 function samePass() { if ($('pass').value.length < 6) { toast('Пароль не короче 6 символов', true); return false; } if ($('pass').value !== $('pass2').value) { toast('Пароли не совпадают', true); return false; } return true; }
 function doLogin() { api('POST', '/auth/login', { phone: phoneVal(), password: $('pass').value }).then(loggedIn).catch(fail); }
@@ -795,7 +815,7 @@ function renderChat() {
 // Вложения отдаются только с токеном, поэтому грузим их сами и показываем через blob-ссылку.
 function blobUrl(id) {
   if (S.blobs[id]) return Promise.resolve(S.blobs[id]);
-  return fetch('/attachments/' + id, { headers: { Authorization: 'Bearer ' + S.token } }).then(function (r) {
+  return net('/attachments/' + id, { headers: { Authorization: 'Bearer ' + S.token } }, 120000).then(function (r) {
     if (!r.ok) throw new Error('Файл недоступен');
     return r.blob();
   }).then(function (b) { S.blobs[id] = URL.createObjectURL(b); return S.blobs[id]; });
@@ -868,7 +888,7 @@ function sendFiles(files, opts) {
     chain = chain.then(function () {
       S.uploading = 'Отправка ' + (f.name || 'файла') + (files.length > 1 ? ' (' + (i + 1) + ' из ' + files.length + ')' : '') + '…'; renderComposer();
       var q = '?name=' + encodeURIComponent(f.name || 'файл') + (opts.kind ? '&kind=' + opts.kind : '') + (opts.duration ? '&duration=' + Math.round(opts.duration) : '');
-      return fetch('/requests/' + S.req.id + '/attachments' + q, { method: 'POST', headers: { Authorization: 'Bearer ' + S.token, 'Content-Type': 'application/octet-stream', 'X-File-Type': f.type || 'application/octet-stream' }, body: f })
+      return net('/requests/' + S.req.id + '/attachments' + q, { method: 'POST', headers: { Authorization: 'Bearer ' + S.token, 'Content-Type': 'application/octet-stream', 'X-File-Type': f.type || 'application/octet-stream' }, body: f }, 300000)
         .then(function (r) { return r.json().then(function (j) { if (!r.ok) throw new Error(r.status === 413 ? 'Файл слишком большой' : (ERR[j.error] || 'Не удалось загрузить файл')); return j; }); })
         .then(function (a) {
           var body = { attachmentId: a.id };
@@ -1114,6 +1134,14 @@ function cpSearch(input) {
 }
 
 // ---------- события ----------
+// Запоминаем нажатую кнопку (для индикатора) раньше остальных обработчиков.
+document.addEventListener('click', function (ev) {
+  var b = ev.target.closest && ev.target.closest('button');
+  lastBtn = b ? { el: b, at: Date.now() } : null;
+}, true);
+// Ошибка в скрипте не должна выглядеть как «кнопка не нажимается»: показываем её.
+window.addEventListener('error', function (e) { if (e && e.message) toast('Что-то пошло не так: ' + e.message, true); });
+window.addEventListener('unhandledrejection', function (e) { var r = e && e.reason; toast((r && r.message) || 'Что-то пошло не так', true); });
 document.addEventListener('click', function (ev) {
   var g = ev.target.closest('[data-go]');
   if (g) { ev.preventDefault(); S.notesOpen = false; go(g.getAttribute('data-go')); return; }

@@ -19,6 +19,15 @@ const msEvents = process.env.MS_TOKEN && config.msWebhooks ? new MsReader(new Mo
 const app = buildApp({ db, pepper: config.authPepper, logger: true, trustProxy: config.trustProxyHops, ms, msDemands: config.msDemands, msEvents });
 app.log.info(ms ? 'МойСклад: запись включена' : 'МойСклад: запись выключена (MS_WRITE не равен 1)');
 
+// Связь с МойСклад: итог последней загрузки каталога и остатков. Без токена и личных данных,
+// только время, количество и текст ошибки МойСклад (сценарий обновления стенда печатает это в журнал).
+type MsRun = { ok: boolean; at: string; count?: number; error?: string } | null;
+const msStatus: { token: boolean; write: boolean; webhooks: boolean; catalog: MsRun; stock: MsRun } = {
+  token: Boolean(process.env.MS_TOKEN), write: Boolean(ms), webhooks: Boolean(msEvents), catalog: null, stock: null,
+};
+const msErr = (err: unknown) => (err instanceof Error ? err.message : String(err)).slice(0, 300);
+app.get('/health/ms', async () => msStatus);
+
 if (config.smsProvider === 'console') {
   const stopSms = startSmsWorker(db, new ConsoleSmsSender(), { onError: (err) => app.log.error({ err }, 'ошибка отправки SMS') });
   app.addHook('onClose', async () => stopSms());
@@ -32,7 +41,9 @@ if (config.msSyncHours > 0 && process.env.MS_TOKEN) {
       const products = await reader.all<MsProduct>('/entity/product');
       const r = await db.tx((q) => syncCatalog(q, products));
       app.log.info(`каталог МойСклад: ${r.upserted} товаров, с кодом Петровича ${r.petrovich}`);
+      msStatus.catalog = { ok: true, at: new Date().toISOString(), count: r.upserted };
     } catch (err) {
+      msStatus.catalog = { ok: false, at: new Date().toISOString(), error: msErr(err) };
       app.log.error({ err }, 'не удалось обновить каталог из МойСклад');
     }
     await stock();
@@ -43,7 +54,9 @@ if (config.msSyncHours > 0 && process.env.MS_TOKEN) {
       const rows = await reader.all<MsStockRow>('/report/stock/all', store);
       const r = await db.tx((q) => syncStock(q, rows));
       app.log.info(`остатки МойСклад: ${r.updated} товаров в наличии`);
+      msStatus.stock = { ok: true, at: new Date().toISOString(), count: r.updated };
     } catch (err) {
+      msStatus.stock = { ok: false, at: new Date().toISOString(), error: msErr(err) };
       app.log.error({ err }, 'не удалось обновить остатки из МойСклад');
     }
   };
