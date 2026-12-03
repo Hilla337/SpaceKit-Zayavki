@@ -148,6 +148,7 @@ jobs:
               for u in "https://$DOMAIN/" "https://$DOMAIN/app.js" "http://$IP/" "http://$IP/app.js"; do
                 echo "  $u → $(curl -s -o /dev/null -m 20 -w '%{http_code}, %{size_download} байт, %{time_total} с' "$u" || echo 'нет ответа')"
               done
+              echo "  HTTP/3 (alt-svc): $(curl -sI -m 20 "https://$DOMAIN/" | grep -i '^alt-svc' | tr -d '\r' || true)$(curl -sI -m 20 "https://$DOMAIN/" | grep -qi '^alt-svc' || echo 'не объявлен')"
               # Вход (POST) отвечает: несуществующий номер должен дать 401.
               echo "  вход (POST /auth/login) → $(curl -s -o /dev/null -m 20 -w '%{http_code} за %{time_total} с' -H 'Content-Type: application/json' -d '{"phone":"+70000000000","password":"check-only"}' "https://$DOMAIN/auth/login" || echo 'нет ответа')"
               # Связь с МойСклад: ждём первую загрузку каталога (до 3 минут) и печатаем итог (время, количество, ошибка; без токена).

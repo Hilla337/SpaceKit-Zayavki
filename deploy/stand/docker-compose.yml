@@ -50,18 +50,20 @@ services:
     ports:
       - '80:80'
       - '443:443'
+    # Только HTTP/1.1 и HTTP/2, без HTTP/3 (QUIC по UDP): в России UDP к серверам часто режут, и браузер,
+    # узнав про HTTP/3, «висит» на загрузке («Соединено с …», ответа нет), особенно Firefox и с VPN.
     # Сертификат HTTPS выпускается сам (Let's Encrypt): на 1-2-3-4.sslip.io и на свой домен, если он задан
     # (переменная STAND_DOMAIN в GitHub). http://<IP> — запасной вход без HTTPS, чтобы проверить, не режет ли сеть домен.
     command:
       - sh
       - -c
       - |
-        printf '%s\n' '__SITES__ {' '	reverse_proxy app:8080' '}' 'http://__IP__ {' '	reverse_proxy app:8080' '}' > /etc/caddy/Caddyfile
+        printf '%s\n' '{' '	servers {' '		protocols h1 h2' '	}' '}' '__SITES__ {' '	reverse_proxy app:8080' '}' 'http://__IP__ {' '	reverse_proxy app:8080' '}' > /etc/caddy/Caddyfile
         exec caddy run --config /etc/caddy/Caddyfile --adapter caddyfile
     volumes:
       - caddy_data:/data
 
-  # Меньше MTU на сетевом интерфейсе ВМ (1400 вместо 1500): часть домашних сетей и VPN теряет большие пакеты
+  # Меньше MTU на сетевом интерфейсе ВМ и ограничение размера TCP-сегментов (1400 вместо 1500): часть домашних сетей и VPN теряет большие пакеты
   # («соединение есть, ответа нет»; с мобильного при этом открывается). Маленькие пакеты проходят везде.
   netfix:
     image: alpine:3.20
@@ -75,6 +77,11 @@ services:
       - |
         DEV=$$(ip -o route get 1.1.1.1 | sed -n 's/.* dev \([^ ]*\).*/\1/p')
         ip link set dev "$$DEV" mtu 1400 && echo "MTU 1400 на $$DEV"
+        # Тот же смысл для контейнеров (Caddy за мостом Docker): новые TCP-соединения договариваются о сегментах не больше 1300 байт.
+        apk add --no-cache iptables >/dev/null 2>&1 && for c in FORWARD OUTPUT POSTROUTING; do
+          iptables -t mangle -C $$c -p tcp --tcp-flags SYN,RST SYN -j TCPMSS --set-mss 1300 2>/dev/null ||
+          iptables -t mangle -A $$c -p tcp --tcp-flags SYN,RST SYN -j TCPMSS --set-mss 1300
+        done && echo "MSS 1300" || echo "MSS не удалось ограничить"
         exec sleep 2147483647
 
 volumes:
