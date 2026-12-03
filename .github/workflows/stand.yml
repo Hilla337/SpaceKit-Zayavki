@@ -107,6 +107,8 @@ jobs:
           CUSTOM_DOMAIN=$(printf '%s' "$CUSTOM_DOMAIN" | tr -d '[:space:]' | tr 'A-Z' 'a-z')
           if [ -n "$CUSTOM_DOMAIN" ] && ! printf '%s' "$CUSTOM_DOMAIN" | grep -Eq '^[a-z0-9.-]+\.[a-z]{2,}$'; then echo "::error::STAND_DOMAIN не похож на домен"; exit 1; fi
           if [ -n "$CUSTOM_DOMAIN" ]; then SITES="$CUSTOM_DOMAIN, $DOMAIN"; APP_URL="https://$CUSTOM_DOMAIN"; echo "Свой домен: https://$CUSTOM_DOMAIN"; else SITES="$DOMAIN"; APP_URL="https://$DOMAIN"; fi
+          # Версия = образ + номер запуска: даже без нового коммита (сменили секрет) сценарий дождётся перезапущенного приложения.
+          export STAND_VERSION="$IMAGE run $GITHUB_RUN_ID.$GITHUB_RUN_ATTEMPT"
           export STAND_IMAGE="$IMAGE" STAND_SITES="$SITES" STAND_IP="$IP" STAND_APP_URL="$APP_URL"
           export STAND_DB_PASSWORD="$DB_PASSWORD" STAND_AUTH_PEPPER="$AUTH_PEPPER"
           export STAND_DATABASE_URL="postgres://zayavki:$DB_PASSWORD@db:5432/zayavki"
@@ -142,7 +144,7 @@ jobs:
       - name: Дождаться стенда
         run: |
           for i in $(seq 1 60); do
-            if curl -fsS -m 10 "https://$DOMAIN/health" 2>/dev/null | grep -qF "\"version\":\"$IMAGE\"" && curl -fsS -m 10 "https://$DOMAIN/health/db" >/dev/null 2>&1; then
+            if curl -fsS -m 10 "https://$DOMAIN/health" 2>/dev/null | grep -qF "\"version\":\"$IMAGE run $GITHUB_RUN_ID.$GITHUB_RUN_ATTEMPT\"" && curl -fsS -m 10 "https://$DOMAIN/health/db" >/dev/null 2>&1; then
               echo "Стенд работает: https://$DOMAIN"
               # Для разбора сетевых проблем: что отдаёт стенд целиком (коды, размер, время; ничего секретного).
               for u in "https://$DOMAIN/" "https://$DOMAIN/app.js" "http://$IP/" "http://$IP/app.js"; do
