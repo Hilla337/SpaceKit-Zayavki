@@ -110,6 +110,8 @@ export function buildApp(deps: Deps): FastifyInstance {
 
   // version — тег образа (APP_VERSION задаёт стенд): сценарий обновления ждёт, пока ответит именно новая версия.
   app.get('/health', async () => ({ ok: true, version: process.env.APP_VERSION ?? 'dev' }));
+  // Какой IP сервер считает адресом пользователя (для проверки входа через прокси и API-шлюз). Показывает только адрес самого спрашивающего.
+  app.get('/health/ip', async (req) => ({ ip: req.ip, chain: req.ips ?? [] }));
   app.get('/health/db', async (_req, reply) => {
     try {
       await deps.db.query('SELECT 1');

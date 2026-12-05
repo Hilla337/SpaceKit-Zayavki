@@ -23,7 +23,8 @@ services:
       PORT: '8080'
       DATABASE_URL: __DATABASE_URL__
       AUTH_PEPPER: __AUTH_PEPPER__
-      TRUST_PROXY_HOPS: '1'
+      # Caddy + (для входа через API-шлюз Яндекса) сам шлюз: настоящий IP человека нужен для лимита попыток входа.
+      TRUST_PROXY_HOPS: '2'
       APP_URL: __APP_URL__
       SMS_PROVIDER: none
       BOOTSTRAP_ADMIN_PHONE: __ADMIN_PHONE__
@@ -50,6 +51,8 @@ services:
     ports:
       - '80:80'
       - '443:443'
+    # Вход через API-шлюз Яндекса идёт по внутренней сети на http://<IP> (шлюз получает адрес из 198.19.0.0/16):
+    # этим адресам Caddy доверяет X-Forwarded-For, чтобы приложение видело IP человека, а не шлюза.
     # Только HTTP/1.1 и HTTP/2, без HTTP/3 (QUIC по UDP): в России UDP к серверам часто режут, и браузер,
     # узнав про HTTP/3, «висит» на загрузке («Соединено с …», ответа нет), особенно Firefox и с VPN.
     # Сертификат HTTPS выпускается сам (Let's Encrypt): на 1-2-3-4.sslip.io и на свой домен, если он задан
@@ -58,7 +61,7 @@ services:
       - sh
       - -c
       - |
-        printf '%s\n' '{' '	servers {' '		protocols h1 h2' '	}' '}' '__SITES__ {' '	reverse_proxy app:8080' '}' 'http://__IP__ {' '	reverse_proxy app:8080' '}' > /etc/caddy/Caddyfile
+        printf '%s\n' '{' '	servers {' '		protocols h1 h2' '		trusted_proxies static 198.19.0.0/16' '	}' '}' '__SITES__ {' '	reverse_proxy app:8080' '}' 'http://__IP__ {' '	reverse_proxy app:8080' '}' > /etc/caddy/Caddyfile
         exec caddy run --config /etc/caddy/Caddyfile --adapter caddyfile
     volumes:
       - caddy_data:/data

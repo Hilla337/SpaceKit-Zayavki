@@ -143,7 +143,8 @@ export function registerChatRoutes(app: FastifyInstance, deps: Deps, clock: () =
           // Вложение своё, из этой заявки и ещё не отправлено.
           const a = (
             await q.query<{ kind: string }>(
-              'SELECT kind FROM attachments f WHERE id = $1 AND request_id = $2 AND uploader_id = $3 AND NOT EXISTS (SELECT 1 FROM messages WHERE attachment_id = f.id)',
+              // Файл загружен целиком (большие файлы приходят частями, см. /attachments/:aid/append).
+              'SELECT kind FROM attachments f WHERE id = $1 AND request_id = $2 AND uploader_id = $3 AND octet_length(data) = size AND NOT EXISTS (SELECT 1 FROM messages WHERE attachment_id = f.id)',
               [attachmentId, r.id, u.id],
             )
           ).rows[0];
@@ -248,7 +249,7 @@ export function registerChatRoutes(app: FastifyInstance, deps: Deps, clock: () =
   // ---- вложения: загрузка (тело — сами байты) и выдача ----
   void app.register(async (sub) => {
     sub.addContentTypeParser('application/octet-stream', { parseAs: 'buffer', bodyLimit: MAX_ATTACHMENT }, (_req, body, done) => done(null, body));
-    sub.post<{ Params: { id: string }; Querystring: { name?: string; kind?: string; duration?: string }; Body: Buffer }>(
+    sub.post<{ Params: { id: string }; Querystring: { name?: string; kind?: string; duration?: string; total?: string }; Body: Buffer }>(
       '/requests/:id/attachments',
       { preHandler: app.authenticate, bodyLimit: MAX_ATTACHMENT },
       async (req, reply) => {
@@ -263,11 +264,33 @@ export function registerChatRoutes(app: FastifyInstance, deps: Deps, clock: () =
         const kind: Kind =
           req.query.kind === 'voice' && mime.startsWith('audio/') ? 'voice' : mime.startsWith('image/') ? 'photo' : mime.startsWith('video/') ? 'video' : 'file';
         const duration = Number(req.query.duration);
+        // total — полный размер, если файл идёт частями (вход через API-шлюз Яндекса пропускает до 2,5 МБ за запрос).
+        const total = req.query.total === undefined ? data.length : Number(req.query.total);
+        if (!Number.isInteger(total) || total < data.length || total > MAX_ATTACHMENT) return reply.code(413).send({ error: 'too_large' });
         const ins = await db.query<{ id: number }>(
           'INSERT INTO attachments (request_id, uploader_id, kind, mime, name, size, duration_ms, data) VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING id',
-          [r.id, u.id, kind, mime, name, data.length, Number.isFinite(duration) && duration > 0 ? Math.round(duration) : null, data],
+          [r.id, u.id, kind, mime, name, total, Number.isFinite(duration) && duration > 0 ? Math.round(duration) : null, data],
         );
-        return reply.code(201).send({ id: ins.rows[0]!.id, kind, mime, name, size: data.length });
+        return reply.code(201).send({ id: ins.rows[0]!.id, kind, mime, name, size: total, received: data.length });
+      },
+    );
+    // Следующая часть файла: offset должен совпасть с уже полученным, иначе 409 (повтор или пропуск части).
+    sub.post<{ Params: { aid: string }; Querystring: { offset?: string }; Body: Buffer }>(
+      '/attachments/:aid/append',
+      { preHandler: app.authenticate, bodyLimit: MAX_ATTACHMENT },
+      async (req, reply) => {
+        const u = req.user!;
+        const aid = parseId(req.params.aid);
+        const data = req.body;
+        const offset = Number(req.query.offset);
+        if (!aid || !Buffer.isBuffer(data) || data.length === 0 || !Number.isInteger(offset)) return reply.code(400).send({ error: 'bad_request' });
+        const r = await db.query<{ received: number }>(
+          `UPDATE attachments SET data = data || $1 WHERE id = $2 AND uploader_id = $3 AND octet_length(data) = $4 AND octet_length(data) + $5 <= size
+           RETURNING octet_length(data) AS received`,
+          [data, aid, u.id, offset, data.length],
+        );
+        if (!r.rows[0]) return reply.code(409).send({ error: 'bad_offset' });
+        return { id: aid, received: Number(r.rows[0].received) };
       },
     );
   });
@@ -276,16 +299,29 @@ export function registerChatRoutes(app: FastifyInstance, deps: Deps, clock: () =
     const u = req.user!;
     const aid = parseId(req.params.aid);
     if (!aid) return reply.code(404).send({ error: 'not_found' });
-    const a = (await db.query<{ request_id: number; mime: string; name: string; data: Uint8Array }>('SELECT request_id, mime, name, data FROM attachments WHERE id = $1', [aid])).rows[0];
+    const a = (await db.query<{ request_id: number; mime: string; name: string; size: number }>('SELECT request_id, mime, name, octet_length(data) AS size FROM attachments WHERE id = $1', [aid])).rows[0];
     if (!a) return reply.code(404).send({ error: 'not_found' });
     const r = await loadRequest(db, a.request_id);
     if (!r || !canChat(u, r)) return reply.code(404).send({ error: 'not_found' });
+    const size = Number(a.size);
+    // Range: bytes=a-b — выдаём кусок (большие файлы через API-шлюз Яндекса скачиваются частями).
+    const m = /^bytes=(\d+)-(\d*)$/.exec(String(req.headers.range ?? ''));
+    let from = 0;
+    let to = size - 1;
+    if (m) {
+      from = Number(m[1]);
+      to = m[2] ? Math.min(Number(m[2]), size - 1) : size - 1;
+      if (from > to) return reply.code(416).header('content-range', `bytes */${size}`).send();
+      reply.code(206).header('content-range', `bytes ${from}-${to}/${size}`);
+    }
+    const part = (await db.query<{ data: Uint8Array }>('SELECT substring(data FROM $2 FOR $3) AS data FROM attachments WHERE id = $1', [aid, from + 1, to - from + 1])).rows[0]!;
     reply
+      .header('accept-ranges', 'bytes')
       .header('content-type', a.mime)
       .header('content-disposition', `inline; filename*=UTF-8''${encodeURIComponent(a.name)}`)
       .header('cache-control', 'private, max-age=86400')
       .header('x-content-type-options', 'nosniff');
-    return Buffer.from(a.data);
+    return Buffer.from(part.data);
   });
 
   // ---- уведомления ----

@@ -395,11 +395,18 @@
     var q = new URLSearchParams(init.url.split('?')[1] || ''), headers = init.headers || {};
     var mime = String(headers['X-File-Type'] || headers['x-file-type'] || 'application/octet-stream').toLowerCase();
     var blob = init.body;
-    if (blob.size > 25 * 1024 * 1024) throw E(413, 'too_large');
+    var total = q.get('total') ? Number(q.get('total')) : blob.size;
+    if (total > 25 * 1024 * 1024 || total < blob.size) throw E(413, 'too_large');
     var kind = q.get('kind') === 'voice' && mime.indexOf('audio/') === 0 ? 'voice' : mime.indexOf('image/') === 0 ? 'photo' : mime.indexOf('video/') === 0 ? 'video' : 'file';
-    var a = { id: ++D.seq.att, requestId: r.id, uploader: u.id, kind: kind, mime: mime, name: q.get('name') || 'файл', size: blob.size, durationMs: Number(q.get('duration')) || null };
+    var a = { id: ++D.seq.att, requestId: r.id, uploader: u.id, kind: kind, mime: mime, name: q.get('name') || 'файл', size: total, durationMs: Number(q.get('duration')) || null };
     D.atts.push(a); blobs[a.id] = blob;
-    return { id: a.id, kind: kind, mime: mime, name: a.name, size: blob.size };
+    return { id: a.id, kind: kind, mime: mime, name: a.name, size: total, received: blob.size };
+  }
+  // Следующая часть большого файла (как на сервере: offset должен совпасть с уже полученным).
+  function handleAppend(id, init, u, offset) {
+    var a = byId(D.atts, id); if (!a || a.uploader !== u.id || !blobs[id] || blobs[id].size !== offset || offset + init.body.size > a.size) throw E(409, 'bad_offset');
+    blobs[id] = new Blob([blobs[id], init.body], { type: a.mime });
+    return { id: id, received: blobs[id].size };
   }
   function attachment(id, u) {
     var a = byId(D.atts, id); if (!a) throw E(404, 'not_found'); chatReq(u, a.requestId);
@@ -418,6 +425,8 @@
     return new Promise(function (resolve) { setTimeout(resolve, 90 + Math.random() * 120); }).then(function () {
       try {
         if (method === 'POST' && /\/attachments$/.test(path)) { var up = handleUpload(path, Object.assign({ url: url }, init), me(token)); save(); return Response.json(up, { status: 201 }); }
+        var ap = path.match(/^\/attachments\/(\d+)\/append$/);
+        if (method === 'POST' && ap) return Response.json(handleAppend(Number(ap[1]), init, me(token), Number(query.get('offset'))));
         var am = path.match(/^\/attachments\/(\d+)$/);
         if (am) return new Response(attachment(Number(am[1]), me(token)));
         for (var i = 0; i < routes.length; i++) {

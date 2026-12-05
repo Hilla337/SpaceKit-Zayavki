@@ -813,12 +813,24 @@ function renderChat() {
 }
 
 // Вложения отдаются только с токеном, поэтому грузим их сами и показываем через blob-ссылку.
+var CHUNK = 1536 * 1024;
 function blobUrl(id) {
   if (S.blobs[id]) return Promise.resolve(S.blobs[id]);
-  return net('/attachments/' + id, { headers: { Authorization: 'Bearer ' + S.token } }, 120000).then(function (r) {
-    if (!r.ok) throw new Error('Файл недоступен');
-    return r.blob();
-  }).then(function (b) { S.blobs[id] = URL.createObjectURL(b); return S.blobs[id]; });
+  // Частями по CHUNK: вход через API-шлюз Яндекса пропускает до 2,5 МБ в одном ответе.
+  var parts = [], type = '';
+  function next(from) {
+    return net('/attachments/' + id, { headers: { Authorization: 'Bearer ' + S.token, Range: 'bytes=' + from + '-' + (from + CHUNK - 1) } }, 120000).then(function (r) {
+      if (!r.ok) throw new Error('Файл недоступен');
+      type = r.headers.get('content-type') || type;
+      var m = /\/(\d+)$/.exec(r.headers.get('content-range') || '');
+      return r.blob().then(function (b) {
+        parts.push(b);
+        var got = from + b.size;
+        if (r.status === 206 && m && got < Number(m[1]) && b.size > 0) return next(got);
+      });
+    });
+  }
+  return next(0).then(function () { S.blobs[id] = URL.createObjectURL(new Blob(parts, { type: type })); return S.blobs[id]; });
 }
 function loadMedia(box) {
   box.querySelectorAll('[data-att]').forEach(function (el) {
@@ -888,8 +900,16 @@ function sendFiles(files, opts) {
     chain = chain.then(function () {
       S.uploading = 'Отправка ' + (f.name || 'файла') + (files.length > 1 ? ' (' + (i + 1) + ' из ' + files.length + ')' : '') + '…'; renderComposer();
       var q = '?name=' + encodeURIComponent(f.name || 'файл') + (opts.kind ? '&kind=' + opts.kind : '') + (opts.duration ? '&duration=' + Math.round(opts.duration) : '');
-      return net('/requests/' + S.req.id + '/attachments' + q, { method: 'POST', headers: { Authorization: 'Bearer ' + S.token, 'Content-Type': 'application/octet-stream', 'X-File-Type': f.type || 'application/octet-stream' }, body: f }, 300000)
-        .then(function (r) { return r.json().then(function (j) { if (!r.ok) throw new Error(r.status === 413 ? 'Файл слишком большой' : (ERR[j.error] || 'Не удалось загрузить файл')); return j; }); })
+      // Частями по CHUNK: вход через API-шлюз Яндекса пропускает до 2,5 МБ в одном запросе.
+      var hdr = { Authorization: 'Bearer ' + S.token, 'Content-Type': 'application/octet-stream', 'X-File-Type': f.type || 'application/octet-stream' };
+      var okJson = function (r) { return r.json().catch(function () { return {}; }).then(function (j) { if (!r.ok) throw new Error(r.status === 413 ? 'Файл слишком большой' : (ERR[j.error] || 'Не удалось загрузить файл')); return j; }); };
+      var send = function (a, from) {
+        if (from >= f.size) return a;
+        if (files.length === 1) { S.uploading = 'Отправка ' + (f.name || 'файла') + ': ' + Math.round(100 * from / f.size) + '%…'; renderComposer(); }
+        return net('/attachments/' + a.id + '/append?offset=' + from, { method: 'POST', headers: hdr, body: f.slice(from, from + CHUNK) }, 120000).then(okJson).then(function (x) { return send(a, x.received); });
+      };
+      return net('/requests/' + S.req.id + '/attachments' + q + '&total=' + f.size, { method: 'POST', headers: hdr, body: f.slice(0, CHUNK) }, 120000)
+        .then(okJson).then(function (a) { return send(a, a.received); })
         .then(function (a) {
           var body = { attachmentId: a.id };
           if (i === 0 && caption) body.text = caption;

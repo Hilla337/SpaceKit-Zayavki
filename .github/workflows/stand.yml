@@ -176,3 +176,49 @@ jobs:
           echo "ВМ: $(yc compute instance get --name "$VM" --format json 2>/dev/null | jq -r .status)"
           echo "::error::За 10 минут новая версия стенда не ответила по https://$DOMAIN. Первый запуск ВМ и выпуск сертификата иногда идут дольше — запустите сценарий ещё раз через несколько минут."
           exit 1
+
+      # Вход через сеть Яндекса: API-шлюз с адресом вида <id>.apigw.yandexcloud.net. Его серверы стоят на краю сети Яндекса
+      # и открываются у всех провайдеров, с VPN и без (напрямую до ВМ у части сетей и VPN ответ «теряется»).
+      # Шлюз ходит к ВМ по внутренней сети на http://<внутренний IP> с Host = публичный IP (сайт http://<IP> в Caddy).
+      # Ограничение шлюза — 2,5 МБ на запрос и ответ, поэтому вложения чата грузятся и скачиваются частями.
+      - name: Вход через сеть Яндекса (API-шлюз)
+        run: |
+          VMJ=$(yc compute instance get --name "$VM" --format json)
+          INTERNAL=$(echo "$VMJ" | jq -r '.network_interfaces[0].primary_v4_address.address')
+          NET=$(yc vpc subnet get "$(echo "$VMJ" | jq -r '.network_interfaces[0].subnet_id')" --format json | jq -r .network_id)
+          python3 - "$INTERNAL" "$IP" > "$RUNNER_TEMP/gw.json" <<'PY'
+          import json, sys
+          internal, ip = sys.argv[1], sys.argv[2]
+          def route(path):
+              op = {'x-yc-apigateway-integration': {
+                  'type': 'http', 'url': f'http://{internal}/' + path,
+                  'headers': {'*': '*', 'Host': ip}, 'query': {'*': '*'},
+                  'timeouts': {'connect': 5, 'read': 300}}}
+              if path:
+                  op['parameters'] = [{'name': 'path', 'in': 'path', 'required': False, 'schema': {'type': 'string'}}]
+              return {'x-yc-apigateway-any-method': op}
+          print(json.dumps({'openapi': '3.0.0', 'info': {'title': 'zayavki', 'version': '1.0.0'},
+                            'paths': {'/': route(''), '/{path+}': route('{path}')}}))
+          PY
+          if yc serverless api-gateway get --name zayavki-gw >/dev/null 2>&1; then
+            yc serverless api-gateway update --name zayavki-gw --spec "$RUNNER_TEMP/gw.json" --network-id "$NET" --execution-timeout 300s --no-logging >/dev/null
+          else
+            yc serverless api-gateway create --name zayavki-gw --spec "$RUNNER_TEMP/gw.json" --network-id "$NET" --execution-timeout 300s --no-logging >/dev/null
+          fi
+          GW=$(yc serverless api-gateway get --name zayavki-gw --format json | jq -r .domain)
+          echo "Адрес через сеть Яндекса: https://$GW"
+          for i in $(seq 1 30); do
+            if curl -fsS -m 15 "https://$GW/health" 2>/dev/null | grep -qF "\"version\":\"$IMAGE run $GITHUB_RUN_ID.$GITHUB_RUN_ATTEMPT\""; then break; fi
+            sleep 10
+          done
+          echo "  /health → $(curl -s -m 20 -w ' (%{http_code} за %{time_total} с)' "https://$GW/health" || echo 'нет ответа')"
+          for u in "https://$GW/" "https://$GW/app.js"; do
+            echo "  $u → $(curl -s -o /dev/null -m 20 -w '%{http_code}, %{size_download} байт, %{time_total} с' "$u" || echo 'нет ответа')"
+          done
+          echo "  вход (POST) → $(curl -s -o /dev/null -m 20 -w '%{http_code} за %{time_total} с' -H 'Content-Type: application/json' -d '{"phone":"+70000000000","password":"check-only"}' "https://$GW/auth/login" || echo 'нет ответа')"
+          # Какой IP видит приложение: должен быть IP раннера GitHub, а не шлюза (198.19.x); второй запрос — с подложным X-Forwarded-For.
+          echo "  IP раннера: $(curl -s -m 10 https://api.ipify.org || true)"
+          echo "  IP через шлюз: $(curl -s -m 20 "https://$GW/health/ip" || true)"
+          echo "  IP через шлюз с подложным X-Forwarded-For: $(curl -s -m 20 -H 'X-Forwarded-For: 1.2.3.4' "https://$GW/health/ip" || true)"
+          echo "  IP напрямую: $(curl -s -m 20 "https://$DOMAIN/health/ip" || true)"
+          echo "### Вход через сеть Яндекса: https://$GW" >> "$GITHUB_STEP_SUMMARY"

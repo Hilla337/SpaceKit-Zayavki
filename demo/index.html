@@ -643,11 +643,18 @@ body{min-height:100vh}
     var q = new URLSearchParams(init.url.split('?')[1] || ''), headers = init.headers || {};
     var mime = String(headers['X-File-Type'] || headers['x-file-type'] || 'application/octet-stream').toLowerCase();
     var blob = init.body;
-    if (blob.size > 25 * 1024 * 1024) throw E(413, 'too_large');
+    var total = q.get('total') ? Number(q.get('total')) : blob.size;
+    if (total > 25 * 1024 * 1024 || total < blob.size) throw E(413, 'too_large');
     var kind = q.get('kind') === 'voice' && mime.indexOf('audio/') === 0 ? 'voice' : mime.indexOf('image/') === 0 ? 'photo' : mime.indexOf('video/') === 0 ? 'video' : 'file';
-    var a = { id: ++D.seq.att, requestId: r.id, uploader: u.id, kind: kind, mime: mime, name: q.get('name') || 'файл', size: blob.size, durationMs: Number(q.get('duration')) || null };
+    var a = { id: ++D.seq.att, requestId: r.id, uploader: u.id, kind: kind, mime: mime, name: q.get('name') || 'файл', size: total, durationMs: Number(q.get('duration')) || null };
     D.atts.push(a); blobs[a.id] = blob;
-    return { id: a.id, kind: kind, mime: mime, name: a.name, size: blob.size };
+    return { id: a.id, kind: kind, mime: mime, name: a.name, size: total, received: blob.size };
+  }
+  // Следующая часть большого файла (как на сервере: offset должен совпасть с уже полученным).
+  function handleAppend(id, init, u, offset) {
+    var a = byId(D.atts, id); if (!a || a.uploader !== u.id || !blobs[id] || blobs[id].size !== offset || offset + init.body.size > a.size) throw E(409, 'bad_offset');
+    blobs[id] = new Blob([blobs[id], init.body], { type: a.mime });
+    return { id: id, received: blobs[id].size };
   }
   function attachment(id, u) {
     var a = byId(D.atts, id); if (!a) throw E(404, 'not_found'); chatReq(u, a.requestId);
@@ -666,6 +673,8 @@ body{min-height:100vh}
     return new Promise(function (resolve) { setTimeout(resolve, 90 + Math.random() * 120); }).then(function () {
       try {
         if (method === 'POST' && /\/attachments$/.test(path)) { var up = handleUpload(path, Object.assign({ url: url }, init), me(token)); save(); return Response.json(up, { status: 201 }); }
+        var ap = path.match(/^\/attachments\/(\d+)\/append$/);
+        if (method === 'POST' && ap) return Response.json(handleAppend(Number(ap[1]), init, me(token), Number(query.get('offset'))));
         var am = path.match(/^\/attachments\/(\d+)$/);
         if (am) return new Response(attachment(Number(am[1]), me(token)));
         for (var i = 0; i < routes.length; i++) {
@@ -1729,12 +1738,24 @@ function renderChat() {
 }
 
 // Вложения отдаются только с токеном, поэтому грузим их сами и показываем через blob-ссылку.
+var CHUNK = 1536 * 1024;
 function blobUrl(id) {
   if (S.blobs[id]) return Promise.resolve(S.blobs[id]);
-  return net('/attachments/' + id, { headers: { Authorization: 'Bearer ' + S.token } }, 120000).then(function (r) {
-    if (!r.ok) throw new Error('Файл недоступен');
-    return r.blob();
-  }).then(function (b) { S.blobs[id] = URL.createObjectURL(b); return S.blobs[id]; });
+  // Частями по CHUNK: вход через API-шлюз Яндекса пропускает до 2,5 МБ в одном ответе.
+  var parts = [], type = '';
+  function next(from) {
+    return net('/attachments/' + id, { headers: { Authorization: 'Bearer ' + S.token, Range: 'bytes=' + from + '-' + (from + CHUNK - 1) } }, 120000).then(function (r) {
+      if (!r.ok) throw new Error('Файл недоступен');
+      type = r.headers.get('content-type') || type;
+      var m = /\/(\d+)$/.exec(r.headers.get('content-range') || '');
+      return r.blob().then(function (b) {
+        parts.push(b);
+        var got = from + b.size;
+        if (r.status === 206 && m && got < Number(m[1]) && b.size > 0) return next(got);
+      });
+    });
+  }
+  return next(0).then(function () { S.blobs[id] = URL.createObjectURL(new Blob(parts, { type: type })); return S.blobs[id]; });
 }
 function loadMedia(box) {
   box.querySelectorAll('[data-att]').forEach(function (el) {
@@ -1804,8 +1825,16 @@ function sendFiles(files, opts) {
     chain = chain.then(function () {
       S.uploading = 'Отправка ' + (f.name || 'файла') + (files.length > 1 ? ' (' + (i + 1) + ' из ' + files.length + ')' : '') + '…'; renderComposer();
       var q = '?name=' + encodeURIComponent(f.name || 'файл') + (opts.kind ? '&kind=' + opts.kind : '') + (opts.duration ? '&duration=' + Math.round(opts.duration) : '');
-      return net('/requests/' + S.req.id + '/attachments' + q, { method: 'POST', headers: { Authorization: 'Bearer ' + S.token, 'Content-Type': 'application/octet-stream', 'X-File-Type': f.type || 'application/octet-stream' }, body: f }, 300000)
-        .then(function (r) { return r.json().then(function (j) { if (!r.ok) throw new Error(r.status === 413 ? 'Файл слишком большой' : (ERR[j.error] || 'Не удалось загрузить файл')); return j; }); })
+      // Частями по CHUNK: вход через API-шлюз Яндекса пропускает до 2,5 МБ в одном запросе.
+      var hdr = { Authorization: 'Bearer ' + S.token, 'Content-Type': 'application/octet-stream', 'X-File-Type': f.type || 'application/octet-stream' };
+      var okJson = function (r) { return r.json().catch(function () { return {}; }).then(function (j) { if (!r.ok) throw new Error(r.status === 413 ? 'Файл слишком большой' : (ERR[j.error] || 'Не удалось загрузить файл')); return j; }); };
+      var send = function (a, from) {
+        if (from >= f.size) return a;
+        if (files.length === 1) { S.uploading = 'Отправка ' + (f.name || 'файла') + ': ' + Math.round(100 * from / f.size) + '%…'; renderComposer(); }
+        return net('/attachments/' + a.id + '/append?offset=' + from, { method: 'POST', headers: hdr, body: f.slice(from, from + CHUNK) }, 120000).then(okJson).then(function (x) { return send(a, x.received); });
+      };
+      return net('/requests/' + S.req.id + '/attachments' + q + '&total=' + f.size, { method: 'POST', headers: hdr, body: f.slice(0, CHUNK) }, 120000)
+        .then(okJson).then(function (a) { return send(a, a.received); })
         .then(function (a) {
           var body = { attachmentId: a.id };
           if (i === 0 && caption) body.text = caption;

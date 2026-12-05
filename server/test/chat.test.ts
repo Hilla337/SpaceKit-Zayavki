@@ -123,3 +123,34 @@ test('список менеджеров для переназначения — 
   assert.ok(r.json().some((m: { name: string }) => m.name === 'Татьяна Чех'));
   assert.equal((await call(phil, 'GET', '/staff/managers')).statusCode, 403);
 });
+
+test('большой файл частями: загрузка по кускам и выдача по Range (вход через API-шлюз Яндекса, до 2,5 МБ за запрос)', async () => {
+  const whole = Buffer.from(Array.from({ length: 10 }, (_, i) => i));
+  const first = await upload(ann, whole.subarray(0, 4), 'application/pdf', `name=big.pdf&total=${whole.length}`);
+  assert.equal(first.statusCode, 201, first.body);
+  const id = first.json().id;
+  assert.equal(first.json().received, 4);
+  const append = (t: string, offset: number, data: Buffer) =>
+    app.inject({ method: 'POST', url: `/attachments/${id}/append?offset=${offset}`, payload: data, headers: { authorization: `Bearer ${t}`, 'content-type': 'application/octet-stream' } });
+  // пока не дозагружен — в сообщение не прикрепить
+  assert.equal((await call(ann, 'POST', `/requests/${reqId}/messages`, { attachmentId: id })).statusCode, 422);
+  assert.equal((await append(ann, 2, whole.subarray(4, 8))).statusCode, 409, 'неверное смещение');
+  assert.equal((await append(phil, 4, whole.subarray(4, 8))).statusCode, 409, 'чужой файл');
+  assert.equal((await append(ann, 4, whole.subarray(4, 8))).json().received, 8);
+  assert.equal((await append(ann, 8, Buffer.alloc(5))).statusCode, 409, 'больше заявленного размера');
+  assert.equal((await append(ann, 8, whole.subarray(8))).json().received, 10);
+  assert.equal((await call(ann, 'POST', `/requests/${reqId}/messages`, { attachmentId: id })).statusCode, 201);
+
+  const get = (range?: string) => app.inject({ method: 'GET', url: `/attachments/${id}`, headers: { authorization: `Bearer ${phil}`, ...(range ? { range } : {}) } });
+  const all = await get();
+  assert.equal(all.statusCode, 200);
+  assert.deepEqual(all.rawPayload, whole);
+  const part = await get('bytes=3-6');
+  assert.equal(part.statusCode, 206);
+  assert.equal(part.headers['content-range'], 'bytes 3-6/10');
+  assert.deepEqual(part.rawPayload, whole.subarray(3, 7));
+  const tail = await get('bytes=8-100');
+  assert.deepEqual(tail.rawPayload, whole.subarray(8));
+  assert.equal((await get('bytes=20-30')).statusCode, 416);
+  assert.equal((await upload(ann, whole, 'application/pdf', `name=x.pdf&total=5`)).statusCode, 413, 'total меньше присланного');
+});
