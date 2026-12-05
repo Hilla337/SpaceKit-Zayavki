@@ -86,13 +86,23 @@ export function petrovichCode(p: MsProduct): string | null {
 export async function syncCatalog(q: Queryable, products: MsProduct[]): Promise<{ upserted: number; skipped: number; petrovich: number }> {
   const live = products.filter((p) => !p.archived && p.name);
   // Артикул должен быть уникальным; повторяющиеся не используем, чтобы не подобрать не то.
+  // То же с кодом Петровича: если он стоит у двух товаров, автоподбор по нему не делаем (менеджер выберет сам).
   const count = new Map<string, number>();
-  for (const p of live) if (p.article) count.set(p.article, (count.get(p.article) ?? 0) + 1);
-  // Сначала снимаем коды у обновляемых товаров: если код перешёл от одного товара к другому, уникальный индекс не помешает.
-  if (live.length > 0) await q.query('UPDATE catalog SET store_code = NULL WHERE ms_id = ANY($1::text[])', [live.map((p) => p.id)]);
+  const pcount = new Map<string, number>();
+  for (const p of live) {
+    if (p.article) count.set(p.article, (count.get(p.article) ?? 0) + 1);
+    const pc = petrovichCode(p);
+    if (pc) pcount.set(pc, (pcount.get(pc) ?? 0) + 1);
+  }
+  if (live.length === 0) return { upserted: 0, skipped: products.length, petrovich: 0 };
+  // Сначала снимаем все коды: код мог перейти к другому товару или остаться у ушедшего из МойСклад, уникальный индекс не помешает.
+  await q.query('UPDATE catalog SET store_code = NULL WHERE store_code IS NOT NULL');
+  // Товары, которых больше нет в МойСклад (архив, удалены), прячем из поиска; строки остаются для старых заявок.
+  await q.query('UPDATE catalog SET active = (ms_id = ANY($1::text[]))', [live.map((p) => p.id)]);
   let petrovich = 0;
   for (const p of live) {
-    const pc = petrovichCode(p);
+    const pc0 = petrovichCode(p);
+    const pc = pc0 && pcount.get(pc0) === 1 ? pc0 : null;
     if (pc) petrovich++;
     const [store, code] = pc ? [PETROVICH, pc] : ['', p.article && count.get(p.article) === 1 ? p.article : null];
     const price = (priceOf(p, 'Цена продажи') ?? p.salePrices?.[0]?.value ?? 0) / 100;

@@ -67,6 +67,13 @@ test('синхронизация: товар Петровича подбирае
     await db.tx((q) => syncCatalog(q, [pr('a', '5061', 0), pr('c', '155351', 6210)]));
     const moved = await db.query<{ ms_id: string }>(`SELECT ms_id FROM catalog WHERE store = 'Петрович' AND store_code = '155351'`);
     assert.deepEqual(moved.rows.map((x) => x.ms_id), ['c']);
+
+    // Товар c ушёл в архив, а его код Петровича теперь у двух других: синхронизация не падает,
+    // повторяющийся код для автоподбора не используется, ушедший товар не виден в поиске.
+    const r2 = await db.tx((q) => syncCatalog(q, [pr('a', '5061', 0), pr('c', '155351', 6210, 0, { archived: true }), pr('d', '155351', 6210), pr('e', '155351', 6210)]));
+    assert.equal(r2.petrovich, 0);
+    const st = (await db.query<{ ms_id: string; store_code: string | null; active: boolean }>('SELECT ms_id, store_code, active FROM catalog ORDER BY ms_id')).rows;
+    assert.deepEqual(st.map((x) => [x.ms_id, x.store_code, x.active]), [['a', null, true], ['b', null, false], ['c', null, false], ['d', null, true], ['e', null, true]]);
   } finally { await db.close(); }
 });
 

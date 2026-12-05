@@ -211,14 +211,14 @@ export function registerRequestRoutes(app: FastifyInstance, deps: Deps): void {
           let price: number | null = null;
           // Товар, выбранный заказчиком из нашего каталога, сразу подобран; иначе пробуем по коду Петровича.
           if (it.skuId !== undefined) {
-            const c = await q.query<{ id: number; price: string }>('SELECT id, price FROM catalog WHERE id = $1', [it.skuId]);
+            const c = await q.query<{ id: number; price: string }>('SELECT id, price FROM catalog WHERE id = $1 AND active', [it.skuId]);
             if (c.rows[0]) {
               match = 'found';
               skuId = c.rows[0].id;
               price = Number(c.rows[0].price);
             }
           } else if (it.store && it.code) {
-            const c = await q.query<{ id: number; price: string }>('SELECT id, price FROM catalog WHERE store = $1 AND store_code = $2', [it.store, it.code]);
+            const c = await q.query<{ id: number; price: string }>('SELECT id, price FROM catalog WHERE store = $1 AND store_code = $2 AND active', [it.store, it.code]);
             if (c.rows[0]) {
               match = 'found';
               skuId = c.rows[0].id;
@@ -548,7 +548,7 @@ export function registerRequestRoutes(app: FastifyInstance, deps: Deps): void {
             sku = null;
             price = null;
           } else {
-            const c = (await q.query<{ id: number; price: string }>('SELECT id, price FROM catalog WHERE id = $1', [req.body.skuId])).rows[0];
+            const c = (await q.query<{ id: number; price: string }>('SELECT id, price FROM catalog WHERE id = $1 AND active', [req.body.skuId])).rows[0];
             if (!c) return { ok: false, status: 422, body: { error: 'sku_not_found' } };
             match = 'found';
             sku = c.id;
@@ -579,7 +579,7 @@ export function registerRequestRoutes(app: FastifyInstance, deps: Deps): void {
     const where = words.map((_, i) => `${NAME_LC} LIKE $${i + 1}`).join(' AND ');
     const r = await db.query<{ id: number; name: string; stock: string | null }>(
       // Сначала названия, которые начинаются с первого слова, затем то, что в наличии.
-      `SELECT id, name, stock FROM catalog WHERE ${where}
+      `SELECT id, name, stock FROM catalog WHERE active AND ${where}
        ORDER BY (${NAME_LC} LIKE $${words.length + 1}) DESC, (stock > 0) DESC NULLS LAST, length(name), name LIMIT 50`,
       [...words.map((w) => `%${w}%`), `${words[0]}%`],
     );
@@ -594,7 +594,7 @@ export function registerRequestRoutes(app: FastifyInstance, deps: Deps): void {
     const where = words.length ? words.map((_, i) => `${NAME_LC} LIKE $${i + 1}`).join(' AND ') : 'true';
     const r = await db.query<{ id: number; store: string; store_code: string | null; name: string; price: string; stock: string | null }>(
       // Сначала то, что есть в наличии, потом остальное.
-      `SELECT id, store, store_code, name, price, stock FROM catalog WHERE ${where} ORDER BY (stock > 0) DESC NULLS LAST, name LIMIT 30`,
+      `SELECT id, store, store_code, name, price, stock FROM catalog WHERE active AND ${where} ORDER BY (stock > 0) DESC NULLS LAST, name LIMIT 30`,
       words.map((w) => `%${w}%`),
     );
     return r.rows.map((c) => ({ id: c.id, store: c.store, storeCode: c.store_code, name: c.name, price: Number(c.price), stock: c.stock === null ? null : Number(c.stock) }));
