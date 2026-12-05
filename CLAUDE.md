@@ -27,7 +27,7 @@ Node.js 22, TypeScript strict (NodeNext ESM, импорты с `.js`), Fastify 5
 ## Запуск
 ```
 cd server && npm install
-npm test            # 95 тестов
+npm test            # 94 теста
 npm run dev:memory  # интерфейс на http://localhost:8080 без базы и МойСклад (PGlite, поддельный МойСклад, пароль у всех 123456)
 npm run typecheck
 ```
