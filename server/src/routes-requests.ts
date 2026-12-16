@@ -8,6 +8,7 @@ import { MsPrecondition, pushOrder } from './ms-orders.js';
 import { addHistory, customersOfCompany, notifyCustomers, notifyUsers, staffOfCompany } from './services.js';
 import { checkTransition } from './statuses.js';
 import type { AccountStatus, CompanyInfo, RequestInfo, RequestStatus } from './types.js';
+import { catalogIndex, confident, type Suggestion } from './matcher.js';
 
 const UNITS = ['шт', 'м²', 'м', 'уп', 'меш', 'кг', 'л', 'рул', 'лист', 'пар', 'компл'];
 const LIFTS = ['грузовой', 'пассажирский', 'нет'];
@@ -67,6 +68,7 @@ interface ItemRow {
   price: string | null;
   picked: boolean;
   shipped: boolean;
+  auto_match?: boolean;
   sku_name?: string | null;
 }
 
@@ -77,13 +79,15 @@ function canSeePrices(actor: AuthedUser, r: RequestRow): boolean {
   return actor.role !== 'customer' || r.show_prices_early || PRICE_STATUSES.includes(r.status);
 }
 
-function presentItem(i: ItemRow, staff: boolean, prices: boolean) {
+function presentItem(i: ItemRow, staff: boolean, prices: boolean, suggest?: Suggestion[]) {
   const qty = Number(i.qty);
   const price = i.price === null ? null : Number(i.price);
   // skuName — подобранный товар из каталога: его видят все, включая сборщика (ищет на складе именно его).
   const base = { id: i.id, name: i.name, skuName: i.sku_name ?? null, qty, unit: i.unit, note: i.note, url: i.url, store: i.store };
   const priced = prices ? { price, total: price === null ? null : Math.round(price * qty * 100) / 100 } : {};
-  const internal = staff ? { storeCode: i.store_code, matchState: i.match_state, skuId: i.sku_id, picked: i.picked, shipped: i.shipped } : {};
+  const internal = staff
+    ? { storeCode: i.store_code, matchState: i.match_state, skuId: i.sku_id, picked: i.picked, shipped: i.shipped, autoMatch: !!i.auto_match, ...(suggest ? { suggest } : {}) }
+    : {};
   return { ...base, ...priced, ...internal };
 }
 
@@ -183,6 +187,8 @@ export function registerRequestRoutes(app: FastifyInstance, deps: Deps): void {
         if (!LIFTS.includes(object.lift ?? '')) return reply.code(422).send({ error: 'bad_lift' });
       }
 
+      // Индекс каталога строим до транзакции: он общий и живёт в памяти.
+      const index = items.some((it) => it.skuId === undefined) ? await catalogIndex(db) : null;
       const result = await db.tx(async (q) => {
         let objId = objectId ?? null;
         if (objId !== null) {
@@ -225,10 +231,24 @@ export function registerRequestRoutes(app: FastifyInstance, deps: Deps): void {
               price = Number(c.rows[0].price);
             }
           }
+          // Иначе ищем по названию в нашем каталоге; подбираем только явного победителя, менеджер это видит и проверяет.
+          let auto = false;
+          if (match === 'none' && it.skuId === undefined && index) {
+            const s = index.suggest(it.name);
+            if (confident(s)) {
+              const c = await q.query<{ id: number; price: string }>('SELECT id, price FROM catalog WHERE id = $1 AND active', [s[0]!.skuId]);
+              if (c.rows[0]) {
+                match = 'found';
+                skuId = c.rows[0].id;
+                price = Number(c.rows[0].price);
+                auto = true;
+              }
+            }
+          }
           await q.query(
-            `INSERT INTO request_items (request_id, store, url, store_code, name, qty, unit, note, match_state, sku_id, price)
-             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`,
-            [requestId, it.store ?? null, it.url ?? null, it.code ?? null, it.name.trim(), it.qty, it.unit ?? 'шт', it.note ?? null, match, skuId, price],
+            `INSERT INTO request_items (request_id, store, url, store_code, name, qty, unit, note, match_state, sku_id, price, auto_match)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)`,
+            [requestId, it.store ?? null, it.url ?? null, it.code ?? null, it.name.trim(), it.qty, it.unit ?? 'шт', it.note ?? null, match, skuId, price, auto],
           );
         }
 
@@ -346,7 +366,12 @@ export function registerRequestRoutes(app: FastifyInstance, deps: Deps): void {
       'SELECT si.shipment_id, si.item_id FROM shipment_items si JOIN shipments s ON s.id = si.shipment_id WHERE s.request_id = $1 ORDER BY si.item_id',
       [id],
     );
-    const presented = items.rows.map((i) => presentItem(i, staff, prices));
+    // Сотрудникам к неподобранным позициям — до трёх похожих товаров из каталога.
+    const needSuggest = staff && items.rows.some((i) => i.match_state === 'none');
+    const index = needSuggest ? await catalogIndex(db) : null;
+    const presented = items.rows.map((i) =>
+      presentItem(i, staff, prices, index && i.match_state === 'none' ? index.suggest(i.name).filter((x) => x.score >= 0.4) : undefined),
+    );
     const total = prices ? items.rows.reduce((s, i) => s + (i.price === null ? 0 : Number(i.price) * Number(i.qty)), 0) : undefined;
 
     return {
@@ -560,7 +585,8 @@ export function registerRequestRoutes(app: FastifyInstance, deps: Deps): void {
           price = req.body.price;
         }
 
-        await q.query('UPDATE request_items SET match_state = $2, sku_id = $3, price = $4 WHERE id = $1', [itemId, match, sku, price]);
+        // Менеджер посмотрел позицию — пометка «подобрано автоматически» больше не нужна.
+        await q.query('UPDATE request_items SET match_state = $2, sku_id = $3, price = $4, auto_match = false WHERE id = $1', [itemId, match, sku, price]);
         return { ok: true };
       });
 

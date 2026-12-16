@@ -689,7 +689,17 @@ function itemEditor(it) {
     (it.url ? ' <a class="ext" href="' + esc(it.url) + '" target="_blank" rel="noopener" title="Открыть товар">' + ic('external') + '</a>' : '') + (it.store ? ' <span class="tag acc">' + esc(it.store) + (it.storeCode ? ' · ' + esc(it.storeCode) : '') + '</span>' : '') + '</div></div>' +
     '<div class="row" style="margin-top:8px"><div class="pick sp"><input class="inp" data-cat="' + it.id + '" placeholder="' + (ok ? 'Сменить товар из каталога…' : 'Найти товар в каталоге МойСклад…') + '" autocomplete="off"><div id="dd' + it.id + '"></div></div>' +
     '<input class="inp" style="width:120px" type="number" min="0" step="0.01" data-price="' + it.id + '" placeholder="Цена" value="' + (it.price == null ? '' : it.price) + '"' + (ok ? '' : ' disabled') + '></div>' +
-    (it.note ? '<div class="xs" style="margin-top:4px">' + esc(it.note) + '</div>' : '') + '<div class="xs" style="margin-top:4px">' + (ok ? ic('check', 'sm') + ' ' + esc(it.skuName || 'подобран товар из каталога') + (it.price ? ' · сумма ' + money(it.total) : ' · поставьте цену') : 'не подобран') + '</div></div>';
+    (it.note ? '<div class="xs" style="margin-top:4px">' + esc(it.note) + '</div>' : '') + '<div class="xs" style="margin-top:4px">' + (ok ? ic('check', 'sm') + ' ' + esc(it.skuName || 'подобран товар из каталога') + (it.price ? ' · сумма ' + money(it.total) : ' · поставьте цену') : 'не подобран') + '</div>' + matchHelp(it) + '</div>';
+}
+// Подбор по названию: программа сама выбрала товар (проверить) или предлагает похожие.
+function matchHelp(it) {
+  if (it.autoMatch && it.skuId) return '<div class="row" style="margin-top:6px;gap:8px;align-items:center"><span class="tag warn">подобрано автоматически по названию, проверьте</span>' +
+    '<button class="btn sm" data-act="pickSku" data-item="' + it.id + '" data-sku="' + it.skuId + '">Верно</button></div>';
+  if (!it.suggest || !it.suggest.length) return '';
+  return '<div class="sugg" style="margin-top:6px"><div class="xs">Похоже на:</div>' + it.suggest.map(function (c) {
+    return '<div class="row" style="gap:8px;align-items:center;margin-top:4px"><div class="sp">' + esc(c.name) + ' <span class="xs">' + money(c.price) + '</span>' + stockTag(c.stock) + '</div>' +
+      '<button class="btn sm" data-act="pickSku" data-item="' + it.id + '" data-sku="' + c.skuId + '">Подобрать</button></div>';
+  }).join('') + '</div>';
 }
 
 // остаток на складе (из МойСклад, обновляется раз в 15 минут)

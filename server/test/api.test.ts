@@ -166,7 +166,7 @@ test('заказчик создаёт заявку; позиция из ката
     object: objectOk,
     items: [
       { name: 'Ротбанд 30 кг', qty: 20, unit: 'меш', store: 'Петрович', code: '100101' },
-      { name: 'Грунтовка 10 л', qty: 3 },
+      { name: 'Грунт для стен 10 л', qty: 3 },
     ],
   });
   assert.equal(r.statusCode, 201, r.body);
@@ -199,8 +199,13 @@ test('заказчик не видит цен до подтверждения, �
 
   const staffView = (await call(phil, 'GET', `/requests/${reqId}`)).json();
   assert.equal(staffView.items[0].price, 450); // подобралась сама
+  assert.equal(staffView.items[0].autoMatch, false); // по коду Петровича, не по названию
+  // Не уверены — не подбираем, но предлагаем менеджеру похожее из каталога.
+  assert.equal(staffView.items[1].matchState, 'none');
+  assert.equal(staffView.items[1].suggest[0].skuId, 2);
   const customerView = (await call(ann, 'GET', `/requests/${reqId}`)).json();
   assert.equal('price' in customerView.items[0], false);
+  assert.equal('suggest' in customerView.items[1], false);
   assert.equal(customerView.total, undefined);
   assert.equal('matchState' in customerView.items[0], false);
 
@@ -291,4 +296,22 @@ test('заказчик ищет товар в нашем каталоге (бе�
   assert.equal(staff.items[1].skuId, null); // несуществующий товар — просто строка для менеджера
   const own = (await call(ann, 'GET', `/requests/${r.json().id}`)).json();
   assert.equal('price' in own.items[0], false);
+});
+
+test('строка заказчика подбирается по названию, если товар в каталоге явно один; менеджер видит пометку, правка её снимает', async () => {
+  const r = await call(ann, 'POST', '/requests', { object: objectOk, items: [{ name: 'ротбанд 30кг', qty: 5 }, { name: 'коллектор', qty: 1 }] });
+  assert.equal(r.statusCode, 201, r.body);
+  const id = r.json().id;
+  const v = (await call(admin, 'GET', `/requests/${id}`)).json();
+  assert.equal(v.items[0].skuId, 1);
+  assert.equal(v.items[0].price, 450);
+  assert.equal(v.items[0].autoMatch, true);
+  // Коллекторов несколько: сам не выбирает, предлагает.
+  assert.equal(v.items[1].skuId, null);
+  assert.ok(v.items[1].suggest.length >= 2);
+  assert.equal('autoMatch' in (await call(ann, 'GET', `/requests/${id}`)).json().items[0], false);
+
+  assert.equal((await call(admin, 'POST', `/requests/${id}/status`, { to: 'work' })).statusCode, 200);
+  assert.equal((await call(admin, 'PATCH', `/requests/${id}/items/${v.items[0].id}`, { price: 440 })).statusCode, 200);
+  assert.equal((await call(admin, 'GET', `/requests/${id}`)).json().items[0].autoMatch, false);
 });

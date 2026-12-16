@@ -148,12 +148,22 @@
   }
   function hist(r, u, text) { D.hist.push({ id: ++D.seq.hist, requestId: r.id, text: u.name + ' ' + text, at: now() }); }
 
+  // Подбор по названию — тот же код, что на сервере (src/matcher.ts, вставляется сборкой демо как SKMatch).
+  var mIx = null, mN = -1;
+  function matchIndex() {
+    if (typeof SKMatch === 'undefined') return null;
+    if (!mIx || mN !== D.catalog.length) { mN = D.catalog.length; mIx = new SKMatch.CatalogIndex(D.catalog.map(function (c) { return { id: c.id, name: c.name, price: c.price, stock: c.id % 4 === 0 ? 0 : (c.id * 7) % 40 + 2 }; })); }
+    return mIx;
+  }
   // ---------- представление (как в API) ----------
   function presentItem(i, staff, prices) {
     var sku = i.skuId ? byId(D.catalog, i.skuId) : null;
     var x = { id: i.id, name: i.name, skuName: sku ? sku.name : null, qty: i.qty, unit: i.unit, note: i.note || null, url: i.url, store: i.store };
     if (prices) { x.price = i.price; x.total = i.price === null ? null : Math.round(i.price * i.qty * 100) / 100; }
-    if (staff) { x.storeCode = i.code; x.matchState = i.skuId ? 'found' : 'none'; x.skuId = i.skuId; x.picked = false; x.shipped = i.shipped; }
+    if (staff) {
+      x.storeCode = i.code; x.matchState = i.skuId ? 'found' : 'none'; x.skuId = i.skuId; x.picked = false; x.shipped = i.shipped; x.autoMatch = !!i.auto;
+      if (!i.skuId && matchIndex()) x.suggest = matchIndex().suggest(i.name).filter(function (s) { return s.score >= 0.4; });
+    }
     return x;
   }
   function presentRequest(u, r) {
@@ -272,8 +282,9 @@
       var c = company(u.companyId), r = { id: ++D.seq.request, companyId: u.companyId, createdBy: u.id, objectId: objId, status: 'new', createdAt: now(), updatedAt: now(), change: null, vat: c.vat, msOrder: null };
       D.requests.push(r);
       b.items.forEach(function (it) {
-        var sku = it.skuId ? byId(D.catalog, it.skuId) : it.store && it.code ? D.catalog.filter(function (x) { return x.store === it.store && x.code === it.code; })[0] : null;
-        D.items.push({ id: ++D.seq.item, requestId: r.id, name: it.name, qty: it.qty, unit: it.unit || 'шт', url: it.url || null, store: it.store || null, code: it.code || null, note: it.note || null, skuId: sku ? sku.id : null, price: sku ? sku.price : null, shipped: false });
+        var sku = it.skuId ? byId(D.catalog, it.skuId) : it.store && it.code ? D.catalog.filter(function (x) { return x.store === it.store && x.code === it.code; })[0] : null, auto = false;
+        if (!sku && !it.skuId && matchIndex()) { var sg = matchIndex().suggest(it.name); if (SKMatch.confident(sg)) { sku = byId(D.catalog, sg[0].skuId); auto = !!sku; } }
+        D.items.push({ auto: auto, id: ++D.seq.item, requestId: r.id, name: it.name, qty: it.qty, unit: it.unit || 'шт', url: it.url || null, store: it.store || null, code: it.code || null, note: it.note || null, skuId: sku ? sku.id : null, price: sku ? sku.price : null, shipped: false });
       });
       hist(r, u, 'создал(а) заявку'); notify(staffOf(r.companyId), r.id, 'Новая заявка №' + r.id);
       return { id: r.id };
@@ -313,6 +324,7 @@
       var it = D.items.filter(function (i) { return i.id === Number(m[2]) && i.requestId === r.id; })[0]; if (!it) throw E(404, 'not_found');
       if (q.body.skuId !== undefined) { var c = byId(D.catalog, q.body.skuId); if (!c) throw E(422, 'sku_not_found'); it.skuId = c.id; it.price = c.price; }
       if (q.body.price !== undefined) { if (!it.skuId) throw E(409, 'not_matched'); it.price = q.body.price; }
+      it.auto = false;
       r.updatedAt = now(); return { ok: true };
     }],
     ['POST', /^\/requests\/(\d+)\/ship$/, function (q, u, m) {

@@ -1,12 +1,15 @@
 // Собирает демо в один HTML-файл: настоящий интерфейс (web/) + «сервер в браузере» (mock.js).
 //   node web-demo/build-demo.mjs   → ../demo/index.html
 import { readFileSync, writeFileSync } from 'node:fs';
+import { buildSync } from 'esbuild';
 
 const web = (f) => new URL(`../web/${f}`, import.meta.url);
 const css = readFileSync(web('app.css'), 'utf8');
 const app = readFileSync(web('app.js'), 'utf8');
 const sheet = readFileSync(web('sheet.js'), 'utf8');
 const mock = readFileSync(new URL('./mock.js', import.meta.url), 'utf8');
+// Подбор по названию из каталога — тот же код, что на сервере.
+const matcher = buildSync({ entryPoints: [new URL('../src/matcher.ts', import.meta.url).pathname], bundle: true, format: 'iife', globalName: 'SKMatch', write: false, target: 'es2019' }).outputFiles[0].text;
 const logo = 'data:image/png;base64,' + readFileSync(web('logo.png')).toString('base64');
 const safe = (js) => js.replace(/<\/script/gi, '<\\/script');
 
@@ -22,6 +25,9 @@ body{min-height:100vh}
 <div id="app"><div class="wrap loading"><div class="skel"></div><div class="skel"></div></div></div>
 <div class="toast" id="toast"></div>
 <div class="demo-chip" id="demoChip">Демо · <select id="demoRole" aria-label="Сменить роль"></select><button id="demoReset" type="button">сбросить</button></div>
+<script>
+${safe(matcher)}
+</script>
 <script>
 ${safe(mock)}
 </script>
