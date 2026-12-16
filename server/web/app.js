@@ -456,8 +456,8 @@ function viewNew() {
 function renderNew() {
   var d = S.draft, objs = S.objects || [];
   var h = '<div class="wrap"><h1>Новая заявка</h1>';
-  h += '<h2>Товары</h2><div class="card paste"><div class="pick"><div class="row"><input class="inp sp" id="custCat" placeholder="Каталог или смета Петровича" autocomplete="off" enterkeyhint="search">' +
-    '<button class="cb" data-act="pickSheet" title="Загрузить смету Петровича (.xls)" aria-label="Загрузить смету Петровича">' + ic('clip') + '</button></div><div id="ddCust"></div></div></div>';
+  h += '<h2>Товары</h2><div class="card paste"><div class="pick"><div class="row"><input class="inp sp" id="custCat" placeholder="Каталог, список, смета, фото или ссылка" autocomplete="off" enterkeyhint="search">' +
+    '<button class="cb" data-act="pickSheet" title="Загрузить смету (.xls), фото списка или PDF" aria-label="Загрузить смету, фото или PDF">' + ic('clip') + '</button></div><div id="ddCust"></div></div></div>';
   if (d.items.length) {
     h += '<div style="margin-top:8px">' + d.items.map(function (it, i) {
       return '<div class="pos"><div class="row"><b class="sp">' + esc(it.name) + '</b>' +
@@ -522,9 +522,12 @@ function parseLine(l) {
   l = l.trim().replace(/^\d+[.)]\s+/, '').replace(/^[-•*–]\s*/, '');
   if (!l) return null;
   var url = (l.match(/https?:\/\/\S+/) || [])[0], p = url ? parseLink(url) : { store: '', code: '' }, rest = url ? l.replace(url, '').trim() : l;
+  // Строка таблицы «… 20 меш 450,00 9 000,00»: цены и суммы в конце — не количество.
+  rest = rest.replace(/(\s+\d{1,3}(?:[\s\u00a0]\d{3})*[.,]\d{2}\s*(?:₽|руб\.?|р\.?)?)+\s*$/i, '').trim();
   var m = rest.match(/^(.*?)[\s,;:—–\-x×*]*(\d+(?:[.,]\d+)?)\s*([а-яё²2.\s]{0,10})$/i), name = rest, qty = 1, unit = 'шт';
   if (m && (m[3].trim() === '' || UNIT_RX.test(m[3].trim()))) { name = m[1].replace(/[\s,;:—–\-]+$/, '').trim(); qty = parseFloat(m[2].replace(',', '.')); unit = normUnit(m[3]); }
   if (!name && p.cart) name = p.kind + ' Петровича по ссылке, список уточнит менеджер';
+  if (!name && url && !p.cart) name = slugName(url);
   if (!name && p.code) name = 'Товар ' + p.store + ', код ' + p.code;
   // Ссылку без названия не теряем: менеджер откроет её и подберёт товар сам.
   if (!name && url) name = 'Товар по ссылке' + (p.store && p.store !== 'Другой' ? ' (' + p.store + ')' : '');
@@ -532,9 +535,34 @@ function parseLine(l) {
   return { name: name, qty: qty || 1, unit: unit, url: url || '', store: p.store, code: p.code, cart: !!p.cart };
 }
 
+// Название товара из адреса страницы магазина: …/shtukaturka-gipsovaya-knauf-rotband-30-kg-82037525/ → «shtukaturka gipsovaya knauf rotband 30 kg».
+// Страницу не открываем: подбор по нашему каталогу понимает транслит.
+function slugName(u) {
+  var segs = u.split(/[?#]/)[0].split('/').filter(Boolean).slice(2);
+  for (var i = segs.length - 1; i >= 0; i--) {
+    var w; try { w = decodeURIComponent(segs[i]); } catch (e) { w = segs[i]; }
+    w = w.replace(/\.(html?|php)$/i, '').replace(/[-_+]+/g, ' ').replace(/\s*\b\d{5,}\b\s*$/, '').trim();
+    if ((w.match(/[a-zа-яё]{3,}/gi) || []).length >= 2) return w;
+  }
+  return '';
+}
+// Текст с фото (распознан на сервере): правим типичные ошибки распознавания и убираем заголовки.
+function cleanOcr(t) {
+  // \b в JS не понимает русских букв, поэтому границы слов — явными группами (без lookbehind: его нет в старых Safari).
+  var E = '(?![a-zа-яё0-9])', B = '(^|[^a-zа-яё0-9])';
+  var R = function (src) { return new RegExp(src, 'gi'); };
+  return t.split('\n').map(function (l) {
+    return l.replace(/[|_~«»]/g, ' ')
+      .replace(R(B + '[зэ](?=\\d)'), '$13').replace(/(\d)[ЗзЭэ](?![а-яё])/g, '$13').replace(/(\d)[OoОо](?=\d)/g, '$10').replace(/(\d)[OoОо](?![a-zа-яё0-9])/g, '$10')
+      .replace(R('(\\d)\\s*mm' + E), '$1 мм').replace(R('(\\d)\\s*m' + E), '$1 м').replace(R('(\\d)\\s*[nл]' + E), '$1 л').replace(R('(\\d)\\s*(?:kr|kг|кr)' + E), '$1 кг')
+      .replace(R(B + '(?:yn|ynak)' + E), '$1уп').replace(R(B + '(?:wt|шt)' + E), '$1шт').replace(/\s{2,}/g, ' ').trim();
+  }).filter(function (l) {
+    return (l.match(/[a-zа-яё]/gi) || []).length >= 3 && !/^(заявка|итого|всего|сумма|адрес|объект|дата|тел|телефон|наименование|позиция|№\s*п)/i.test(l);
+  }).join('\n');
+}
 // Вставили в поле поиска несколько строк: это смета. Скопированные из Excel ячейки разбираем как таблицу,
 // обычный текст — по строкам (название, количество, единица, ссылка на товар Петровича).
-function importPastedText(text) {
+function importPastedText(text, from) {
   var bytes = new TextEncoder().encode(text);
   window.SKSheet.readTable(bytes).then(function (rows) {
     var cols = window.SKSheet.findColumns(rows), items, cartLink = false;
@@ -545,7 +573,7 @@ function importPastedText(text) {
       items = parsed.map(function (x) { var y = Object.assign({}, x); delete y.cart; if (x.cart) y.note = 'Ссылка на корзину или смету Петровича: ' + x.url; return y; });
     }
     if (!items.length) return toast('Не нашёл товаров в тексте', true);
-    addDraftItems(items, 'Добавлено позиций: ' + items.length + '. Проверьте количество');
+    addDraftItems(items, (from || 'Добавлено позиций: ') + items.length + '. Проверьте количество');
     if (cartLink) ask('Корзину или смету по ссылке прочитать нельзя', { text: 'Сайт Петровича не разрешает приложениям открывать корзины и сметы. Сохраните смету, скачайте её («Сметы» → смета → «Скачать») и загрузите файл скрепкой в поле поиска. Ссылку мы сохранили: менеджер сможет открыть её', ok: 'Понятно', cancel: 'Закрыть' });
   }).catch(function () { toast('Не получилось разобрать текст', true); });
 }
@@ -573,6 +601,44 @@ function sheetItem(r, petrovich) {
   }
   return it;
 }
+var OCR_RX = /\.(jpe?g|png|webp|heic|heif|bmp|tiff?|pdf)$/i;
+function importFile(file) {
+  if (!file || !S.draft) return;
+  if (SHEET_RX.test(file.name)) return importSheet(file);
+  if (/^image\//.test(file.type) || file.type === 'application/pdf' || OCR_RX.test(file.name || '')) return importOcr(file);
+  toast('Подойдёт смета Excel (.xls, .xlsx, .csv), фото списка или PDF', true);
+}
+// Фото уменьшаем в браузере (до 2000 точек по большей стороне): быстрее грузится и лучше распознаётся.
+function shrinkImage(file) {
+  return new Promise(function (res, rej) {
+    var url = URL.createObjectURL(file), img = new Image();
+    img.onload = function () {
+      var k = Math.min(1, 2000 / Math.max(img.naturalWidth, img.naturalHeight)), c = document.createElement('canvas');
+      c.width = Math.round(img.naturalWidth * k); c.height = Math.round(img.naturalHeight * k);
+      var g = c.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height); g.drawImage(img, 0, 0, c.width, c.height);
+      URL.revokeObjectURL(url);
+      c.toBlob(function (b) { b ? res(b) : rej(new Error('Не получилось прочитать фото')); }, 'image/jpeg', 0.88);
+    };
+    img.onerror = function () { URL.revokeObjectURL(url); rej(new Error('Этот формат фото браузер не открывает. Сделайте снимок экрана или сохраните как JPEG')); };
+    img.src = url;
+  });
+}
+function importOcr(file) {
+  var pdf = file.type === 'application/pdf' || /\.pdf$/i.test(file.name || '');
+  if (pdf && file.size > 2400000) return toast('PDF больше 2,4 МБ. Отправьте нужные страницы фото или снимком экрана', true);
+  toast('Распознаю ' + (pdf ? 'PDF' : 'фото') + '…');
+  (pdf ? Promise.resolve(file) : shrinkImage(file)).then(function (blob) {
+    var h = { 'Content-Type': pdf ? 'application/pdf' : 'image/jpeg' }; if (S.token) h.Authorization = 'Bearer ' + S.token;
+    return net('/ocr', { method: 'POST', headers: h, body: blob }, 90000);
+  }).then(function (r) {
+    return r.json().catch(function () { return {}; }).then(function (j) {
+      if (!r.ok) throw new Error(j.error === 'ocr_unavailable' ? (window.SK_DEMO ? 'В демо распознавание фото недоступно: оно работает на сервере' : 'Распознавание пока не включено на сервере') : 'Не получилось распознать. Сфотографируйте ровнее и при хорошем свете');
+      var text = cleanOcr(j.text || '');
+      if (!text) throw new Error('На ' + (pdf ? 'файле' : 'фото') + ' не нашёл текста. Рукописный список лучше отправить менеджеру в переписку после заявки');
+      importPastedText(text, 'Распознано позиций: ');
+    });
+  }).catch(fail);
+}
 function importSheet(file) {
   if (!file || !S.draft) return;
   if (!SHEET_RX.test(file.name)) return toast('Нужен файл Excel (.xls, .xlsx) или .csv', true);
@@ -586,7 +652,7 @@ function importSheet(file) {
     addDraftItems(items, (cols && cols.petrovich ? 'Смета Петровича: ' : 'Из файла: ') + items.length + ' поз. Проверьте количество');
   }).catch(function () { toast('Не получилось прочитать файл. Скачайте смету у Петровича заново', true); });
 }
-(function () { var f = document.createElement('input'); f.type = 'file'; f.id = 'sheetIn'; f.accept = '.xls,.xlsx,.csv,application/vnd.ms-excel,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,text/csv'; f.hidden = true; document.body.appendChild(f); })();
+(function () { var f = document.createElement('input'); f.type = 'file'; f.id = 'sheetIn'; f.accept = '.xls,.xlsx,.csv,application/vnd.ms-excel,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,text/csv,image/*,.pdf,application/pdf'; f.hidden = true; document.body.appendChild(f); })();
 
 function submitNew() {
   var d = S.draft;
@@ -1077,8 +1143,9 @@ document.addEventListener('dblclick', function (ev) {
 document.addEventListener('paste', function (ev) {
   if (ev.target.id !== 'custCat' || !S.draft || !ev.clipboardData) return;
   var f = ev.clipboardData.files && ev.clipboardData.files[0], text = ev.clipboardData.getData('text') || '';
-  if (f) { ev.preventDefault(); return importSheet(f); }
-  if (/\n/.test(text.trim())) { ev.preventDefault(); importPastedText(text); }
+  if (f) { ev.preventDefault(); return importFile(f); }
+  // Несколько строк или ссылка на товар — разбираем как список.
+  if (/\n/.test(text.trim()) || /^https?:\/\/\S+$/.test(text.trim())) { ev.preventDefault(); importPastedText(text); }
 });
 
 document.addEventListener('input', function (ev) {
@@ -1098,7 +1165,7 @@ document.addEventListener('keydown', function (ev) {
 });
 document.addEventListener('change', function (ev) {
   if (ev.target.id === 'fileIn') { sendFiles(ev.target.files); ev.target.value = ''; }
-  if (ev.target.id === 'sheetIn') { importSheet(ev.target.files[0]); ev.target.value = ''; }
+  if (ev.target.id === 'sheetIn') { importFile(ev.target.files[0]); ev.target.value = ''; }
 });
 document.addEventListener('paste', function (ev) {
   if (!chatEnabled() || !ev.clipboardData || !ev.clipboardData.files.length) return;
@@ -1115,7 +1182,7 @@ document.addEventListener('drop', function (ev) {
   var box = ev.target.closest && ev.target.closest('#chatbox, .card.paste'); if (!box) return;
   ev.preventDefault(); var d = box.querySelector('.drop'); if (d) d.remove();
   if (!ev.dataTransfer || !ev.dataTransfer.files.length) return;
-  if (box.id === 'chatbox') sendFiles(ev.dataTransfer.files); else importSheet(ev.dataTransfer.files[0]);
+  if (box.id === 'chatbox') sendFiles(ev.dataTransfer.files); else importFile(ev.dataTransfer.files[0]);
 });
 
 // ---------- клиенты (менеджер, админ) ----------

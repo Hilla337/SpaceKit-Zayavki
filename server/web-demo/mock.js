@@ -439,6 +439,8 @@
         if (method === 'POST' && /\/attachments$/.test(path)) { var up = handleUpload(path, Object.assign({ url: url }, init), me(token)); save(); return Response.json(up, { status: 201 }); }
         var ap = path.match(/^\/attachments\/(\d+)\/append$/);
         if (method === 'POST' && ap) return Response.json(handleAppend(Number(ap[1]), init, me(token), Number(query.get('offset'))));
+        // Распознавание фото работает на сервере (Tesseract); в демо сервера нет.
+        if (method === 'POST' && path === '/ocr') return Response.json({ error: 'ocr_unavailable' }, { status: 501 });
         var am = path.match(/^\/attachments\/(\d+)$/);
         if (am) return new Response(attachment(Number(am[1]), me(token)));
         for (var i = 0; i < routes.length; i++) {

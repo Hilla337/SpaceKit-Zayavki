@@ -7,68 +7,130 @@ import type { Queryable } from './db.js';
  * Оценка 0..1 — доля веса слов запроса, найденных в названии товара.
  */
 
-// Сокращения и написания, которые сводим к одному слову (и в запросе, и в названиях товаров).
+// Сокращения и написания, которые транслит сам не сводит (и в запросе, и в названиях товаров).
+// Бренды вроде «кнауф/knauf», «ротбанд/rotband», «волма/volma», «рехау/rehau» сводятся транслитом сами.
 const SAME: Record<string, string> = {
-  гкл: 'гипсокартон', гипсокартонн: 'гипсокартон', гипрок: 'gyproc', гвл: 'гипсоволокн',
-  кнауф: 'knauf', вальтек: 'valtec', валтек: 'valtec', церезит: 'ceresit', ротбанд: 'rotband', волма: 'volma',
-  юнис: 'unis', стаут: 'stout', штоут: 'stout', кнайф: 'knauf', технониколь: 'технониколь', тексас: 'texas', старатели: 'старател', основит: 'osnovit', тайфун: 'тайфун', бергауф: 'bergauf', ветонит: 'vetonit',
-  weber: 'vetonit', плитонит: 'plitonit', литокол: 'litokol', кермет: 'kermet', рехау: 'rehau', грундфос: 'grundfos',
-  'см11': 'cm11', см: 'cm', ск: 'ck', вр: 'вр', нр: 'нр',
+  гкл: 'гипсокартон', гипсокартонн: 'гипсокартон', гипрок: 'gyproc', гвл: 'гипсоволокн', гклв: 'гипсокартон влагостойк',
+  вальтек: 'valtec', валтек: 'valtec', церезит: 'ceresit', юнис: 'unis', стаут: 'stout', штоут: 'stout', кнайф: 'knauf',
+  тексас: 'texas', weber: 'vetonit', вебер: 'vetonit', ceresit: 'ceresit', мапей: 'mapei', бостик: 'bostik', тиккурила: 'tikkurila',
+  'см11': 'cm11', см: 'cm', ск: 'ck', пена: 'пен', саморезы: 'саморез', шуруп: 'саморез',
+  гипсокартонный: 'гипсокартон', влагостойкий: 'влагостойк', влагостойкая: 'влагостойк', вл: 'влагостойк',
+  оцинк: 'оцинкован', оц: 'оцинкован', нерж: 'нержавеющ', металлопл: 'металлопластик', мп: 'металлопластик',
+  ппр: 'полипропилен', pp: 'полипропилен', плиточн: 'плитк', шпатлевк: 'шпаклевк', шпатлевка: 'шпаклевк', шпаклёвка: 'шпаклевк',
 };
-// Сокращения профилей: одно слово запроса → несколько слов.
+// Сокращения: одно слово запроса → несколько слов.
 const EXPAND: Record<string, string[]> = {
   пп: ['профил', 'потолочн'],
   пн: ['профил', 'направляющ'],
   пс: ['профил', 'стоечн'],
   ппн: ['профил', 'потолочн', 'направляющ'],
+  ввгнг: ['ввгнг'],
 };
 // Слова-единицы и служебные: в запросе не ищем.
-const SKIP = new Set(['шт', 'штук', 'штуки', 'мешк', 'мешок', 'лист', 'листов', 'упак', 'упаковк', 'пачк', 'рулон', 'компл', 'комплект', 'по', 'для', 'на', 'с', 'и', 'в', 'из', 'под', 'к', 'от']);
+const SKIP_WORDS = ['шт', 'штук', 'штуки', 'штука', 'мешк', 'мешок', 'меш', 'лист', 'листов', 'упак', 'упаковк', 'уп', 'пачк', 'рулон', 'рул', 'компл', 'комплект',
+  'по', 'для', 'на', 'с', 'и', 'в', 'из', 'под', 'к', 'от', 'или', 'nbsp', 'product', 'catalog', 'html', 'www', 'ru', 'https', 'http'];
 const ENDINGS = ['ами', 'ями', 'ого', 'его', 'ому', 'ему', 'ыми', 'ими', 'ая', 'яя', 'ое', 'ее', 'ые', 'ие', 'ый', 'ий', 'ой', 'ов', 'ев', 'ам', 'ям', 'ах', 'ях', 'ом', 'ем', 'ы', 'и', 'а', 'я', 'у', 'ю', 'е', 'о', 'ь'];
+const TR: Record<string, string> = {
+  а: 'a', б: 'b', в: 'v', г: 'g', д: 'd', е: 'e', ж: 'zh', з: 'z', и: 'i', й: 'y', к: 'k', л: 'l', м: 'm', н: 'n', о: 'o', п: 'p', р: 'r',
+  с: 's', т: 't', у: 'u', ф: 'f', х: 'h', ц: 'ts', ч: 'ch', ш: 'sh', щ: 'sch', ъ: '', ы: 'y', ь: '', э: 'e', ю: 'yu', я: 'ya',
+};
+
+// Те же окончания в транслите: «gipsovaya» из ссылки на товар → «gipsov», как «гипсовая» → «гипсов» → «gipsov».
+const LAT_ENDINGS = ['yami', 'yaya', 'ami', 'ogo', 'ego', 'omu', 'emu', 'ymi', 'imi', 'aya', 'yah', 'yam', 'oe', 'ee', 'ye', 'ie', 'yy', 'iy', 'oy', 'ov', 'ev', 'am', 'ah', 'om', 'em', 'ya', 'yu', 'y', 'i', 'a', 'u', 'e', 'o'];
 
 function stem(w: string): string {
-  if (/^[\d.x/"]+$/.test(w)) return w;
-  for (const e of ENDINGS) if (w.length - e.length >= 4 && w.endsWith(e)) return w.slice(0, -e.length);
+  if (/[а-я]/.test(w)) {
+    for (const e of ENDINGS) if (w.length - e.length >= 4 && w.endsWith(e)) return w.slice(0, -e.length);
+    return w;
+  }
+  if (w.length >= 6 && /^[a-z]+$/.test(w)) for (const e of LAT_ENDINGS) if (w.length - e.length >= 4 && w.endsWith(e)) return w.slice(0, -e.length);
   return w;
 }
+// Одно пространство для кириллицы и латиницы: «кнауф» и «knauf», «штукатурк» и «shtukaturka» из ссылки на товар.
+function key(w: string): string {
+  if (/[а-я]/.test(w)) return [...w].map((c) => TR[c] ?? c).join('');
+  return w.replace(/shch/g, 'sch').replace(/kh/g, 'h').replace(/iy\b/g, 'y').replace(/yy\b/g, 'y');
+}
+const SKIP = new Set(SKIP_WORDS.map((w) => key(stem(w))));
 
-/** Слова строки: нижний регистр, ё = е, 12,5 = 12.5, 60х27 = 60x27 (и части 60, 27), основа слова. */
+/** Слова строки: нижний регистр, ё = е, 12,5 = 12.5, 60х27 = 60x27 (и части 60, 27), основа слова, транслит. */
 export function tokens(s: string): string[] {
   const t = s
     .toLowerCase()
     .replace(/ё/g, 'е')
+    .replace(/["″“”«»']/g, ' ')
     .replace(/(\d),(\d)/g, '$1.$2')
     .replace(/(\d)\s*[xх*×]\s*(?=\d)/g, '$1x');
   const out: string[] = [];
-  for (const raw of t.match(/[a-zа-я]+\d*|\d+(?:[./x]\d+)*"?/g) ?? []) {
-    if (EXPAND[raw]) { out.push(...EXPAND[raw]); continue; }
-    const w = SAME[raw] ?? raw;
-    const st = SAME[stem(w)] ?? stem(w);
+  const push = (w: string) => {
+    const st = key(stem(w));
     out.push(st);
     // Размер «2500x1200x12.5»: части тоже отдельными словами.
     if (/^\d[\d.]*(x\d[\d.]*)+$/.test(st)) out.push(...st.split('x'));
+  };
+  for (const raw of t.match(/[a-zа-я]+\d*|\d+(?:[./x]\d+)*/g) ?? []) {
+    if (EXPAND[raw]) { EXPAND[raw]!.forEach(push); continue; }
+    const same = SAME[raw] ?? SAME[stem(raw)];
+    if (same) same.split(' ').forEach(push);
+    else push(raw);
   }
   return out;
+}
+
+/** Ключ строки для памяти подбора: те же слова без порядка и единиц («Ротбанд 30кг» = «30 кг ротбанд»). */
+export function memoKey(s: string): string {
+  return [...new Set(tokens(s).filter((t) => !SKIP.has(t)))].sort().join(' ');
+}
+
+// Расстояние Дамерау–Левенштейна с ранним выходом, если больше max.
+function dist(a: string, b: string, max: number): number {
+  if (Math.abs(a.length - b.length) > max) return max + 1;
+  const n = b.length;
+  let pp = new Array<number>(n + 1).fill(0), p = Array.from({ length: n + 1 }, (_, j) => j), c = new Array<number>(n + 1).fill(0);
+  for (let i = 1; i <= a.length; i++) {
+    c[0] = i;
+    let rowMin = i;
+    for (let j = 1; j <= n; j++) {
+      const cost = a[i - 1] === b[j - 1] ? 0 : 1;
+      let v = Math.min(p[j]! + 1, c[j - 1]! + 1, p[j - 1]! + cost);
+      if (i > 1 && j > 1 && a[i - 1] === b[j - 2] && a[i - 2] === b[j - 1]) v = Math.min(v, pp[j - 2]! + 1);
+      c[j] = v;
+      if (v < rowMin) rowMin = v;
+    }
+    if (rowMin > max) return max + 1;
+    [pp, p, c] = [p, c, pp];
+  }
+  return p[n]!;
 }
 
 export type CatalogRow = { id: number; name: string; price: number; stock: number | null };
 export type Suggestion = { skuId: number; name: string; price: number; stock: number | null; score: number };
 
 export class CatalogIndex {
-  private readonly docs: { row: CatalogRow; toks: Set<string> }[] = [];
+  private readonly docs: { row: CatalogRow; n: number }[] = [];
   private readonly byTok = new Map<string, number[]>();
+  private readonly sorted: string[];
+  private readonly byFirst = new Map<string, string[]>();
   private readonly idfCache = new Map<string, number>();
+  private readonly nearCache = new Map<string, [string, number][]>();
 
   constructor(rows: CatalogRow[]) {
     for (const row of rows) {
       const i = this.docs.length;
       const toks = new Set(tokens(row.name));
-      this.docs.push({ row, toks });
+      this.docs.push({ row, n: toks.size });
       for (const t of toks) {
         const l = this.byTok.get(t);
         if (l) l.push(i);
         else this.byTok.set(t, [i]);
       }
+    }
+    this.sorted = [...this.byTok.keys()].sort();
+    for (const t of this.sorted) {
+      if (t.length < 4 || /^\d/.test(t)) continue;
+      const l = this.byFirst.get(t[0]!);
+      if (l) l.push(t);
+      else this.byFirst.set(t[0]!, [t]);
     }
   }
 
@@ -83,41 +145,67 @@ export class CatalogIndex {
     return v;
   }
 
-  private hasPrefix(t: string): boolean {
-    if (t.length < 4 || /^\d/.test(t)) return false;
-    for (const tok of this.byTok.keys()) if (tok.length >= 4 && (tok.startsWith(t) || t.startsWith(tok))) return true;
-    return false;
+  /**
+   * Слова каталога, которые засчитываем слову запроса, и с каким весом:
+   * точно — 1; одно — начало другого (от 4 букв: «проникн» и «proniknoveniya») — 0.8; опечатка в 1–2 буквы — 0.75.
+   */
+  private near(t: string): [string, number][] {
+    const c = this.nearCache.get(t);
+    if (c) return c;
+    const out: [string, number][] = [];
+    if (this.byTok.has(t)) out.push([t, 1]);
+    if (t.length >= 4 && !/^\d/.test(t)) {
+      const seen = new Set<string>([t]);
+      // Слова каталога, начинающиеся с t (бинарный поиск по отсортированному словарю).
+      let lo = 0, hi = this.sorted.length;
+      while (lo < hi) { const m = (lo + hi) >> 1; if (this.sorted[m]! < t) lo = m + 1; else hi = m; }
+      for (let i = lo; i < this.sorted.length && this.sorted[i]!.startsWith(t); i++) {
+        const w = this.sorted[i]!;
+        if (!seen.has(w)) { seen.add(w); out.push([w, 0.8]); }
+      }
+      // Слова каталога, с которых начинается t (не слишком короткие: «gips» не засчитываем «gipsakarton»).
+      for (let l = Math.max(4, Math.ceil(t.length * 0.6)); l < t.length; l++) {
+        const w = t.slice(0, l);
+        if (this.byTok.has(w) && !seen.has(w)) { seen.add(w); out.push([w, 0.8]); }
+      }
+      // Опечатки: «gipsakarton», «rotbant», «vlagastoyk». Только если точного слова нет.
+      if (!this.byTok.has(t) && t.length >= 5) {
+        const max = t.length >= 8 ? 2 : 1;
+        for (const w of this.byFirst.get(t[0]!) ?? []) if (!seen.has(w) && dist(t, w, max) <= max) out.push([w, 0.75]);
+      }
+    }
+    this.nearCache.set(t, out);
+    return out;
   }
 
   /** Лучшие k товаров для строки заказчика. */
   suggest(query: string, k = 3): Suggestion[] {
     const q = [...new Set(tokens(query).filter((t) => !SKIP.has(t)))];
     if (q.length === 0) return [];
-    // Вес слова, которого нет в каталоге вовсе, берём как у самого редкого: опечатка не должна задирать оценку остальных.
-    const known = q.filter((t) => this.byTok.has(t) || this.hasPrefix(t)).map((t) => this.idf(t));
+    // Вес слова, которого нет в каталоге вовсе, берём как у самого редкого известного: непонятное слово не должно задирать оценку остальных.
+    const near = q.map((t) => this.near(t));
+    const wOf = (qi: number) => Math.max(...near[qi]!.map(([w]) => this.idf(w)));
+    const known = q.map((_, qi) => (near[qi]!.length ? wOf(qi) : null)).filter((x): x is number => x !== null);
     if (known.length === 0) return [];
     const floor = Math.min(...known);
-    const weights = q.map((t) => (this.byTok.has(t) || this.hasPrefix(t) ? this.idf(t) : floor));
+    const weights = q.map((_, qi) => (near[qi]!.length ? wOf(qi) : floor));
     const total = weights.reduce((a, b) => a + b, 0) || 1;
     const scores = new Map<number, number>();
-    q.forEach((t, qi) => {
-      const w = weights[qi]!;
-      // Точное совпадение — полный вес; у слов от 4 букв совпадение начала («проникн» и «проникновения») — 0.8.
+    const matched = new Map<number, number>();
+    q.forEach((_, qi) => {
       const hits = new Map<number, number>();
-      for (const d of this.byTok.get(t) ?? []) hits.set(d, 1);
-      if (t.length >= 4 && !/^\d/.test(t)) {
-        for (const [tok, list] of this.byTok) {
-          if (tok === t || tok.length < 4 || !(tok.startsWith(t) || t.startsWith(tok))) continue;
-          for (const d of list) if (!hits.has(d)) hits.set(d, 0.8);
-        }
+      for (const [w, f] of near[qi]!) for (const d of this.byTok.get(w) ?? []) if ((hits.get(d) ?? 0) < f) hits.set(d, f);
+      for (const [d, f] of hits) {
+        scores.set(d, (scores.get(d) ?? 0) + weights[qi]! * f);
+        matched.set(d, (matched.get(d) ?? 0) + 1);
       }
-      for (const [d, f] of hits) scores.set(d, (scores.get(d) ?? 0) + w * f);
     });
+    // При равной оценке выше тот, у кого меньше лишних слов, потом что есть на складе, потом короче название.
     return [...scores.entries()]
-      .map(([d, s]) => ({ d: this.docs[d]!.row, score: Math.round((s / total) * 100) / 100 }))
-      .sort((a, b) => b.score - a.score || Number((b.d.stock ?? 0) > 0) - Number((a.d.stock ?? 0) > 0) || a.d.name.length - b.d.name.length)
+      .map(([d, s]) => ({ d: this.docs[d]!, score: Math.round((s / total) * 100) / 100, prec: (matched.get(d) ?? 0) / (this.docs[d]!.n || 1) }))
+      .sort((a, b) => b.score - a.score || b.prec - a.prec || Number((b.d.row.stock ?? 0) > 0) - Number((a.d.row.stock ?? 0) > 0) || a.d.row.name.length - b.d.row.name.length)
       .slice(0, k)
-      .map(({ d, score }) => ({ skuId: d.id, name: d.name, price: d.price, stock: d.stock, score }));
+      .map(({ d, score }) => ({ skuId: d.row.id, name: d.row.name, price: d.row.price, stock: d.row.stock, score }));
   }
 }
 

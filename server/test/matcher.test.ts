@@ -18,9 +18,9 @@ const ix = new CatalogIndex(names.map((name, id) => ({ id, name, price: 100 + id
 const top = (q: string) => ix.suggest(q)[0]?.name;
 
 test('слова: ё, запятая в числе, «х» в размерах и части размера', () => {
-  assert.deepEqual(tokens('Гипсокартон 2500х1200х12,5'), ['гипсокартон', '2500x1200x12.5', '2500', '1200', '12.5']);
+  assert.deepEqual(tokens('Гипсокартон 2500х1200х12,5'), ['gipsokarton', '2500x1200x12.5', '2500', '1200', '12.5']);
   assert.deepEqual(tokens('ГКЛ Кнауф'), tokens('гипсокартон knauf'));
-  assert.deepEqual(tokens('пп 60х27').slice(0, 2), ['профил', 'потолочн']);
+  assert.deepEqual(tokens('пп 60х27').slice(0, 2), tokens('профиль потолочный'));
 });
 
 test('находит товар по тому, как пишут прорабы', () => {
@@ -38,4 +38,12 @@ test('подбирает сам только явного победителя',
   assert.equal(confident(ix.suggest('кран вальтек 1/2')), false); // два крана — решает менеджер
   assert.equal(confident(ix.suggest('гвозди')), false); // нет в каталоге
   assert.deepEqual(ix.suggest('шт'), []);
+});
+
+test('транслит, опечатки и ссылки магазинов', () => {
+  assert.equal(top('Rotband 30'), names[0]);
+  assert.equal(top('shtukaturka gipsovaya knauf rotband 30 kg'), names[0]);
+  assert.equal(top('ротбант 30'), names[0]); // опечатка
+  assert.equal(top('гипсакартон 12,5'), names[3]);
+  assert.equal(confident(ix.suggest('ротбант 30')), false); // по опечатке сам не подбирает
 });

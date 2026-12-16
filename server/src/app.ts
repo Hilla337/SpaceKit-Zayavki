@@ -5,6 +5,7 @@ import type { Db } from './db.js';
 import { registerAuthRoutes } from './routes-auth.js';
 import { registerChatRoutes } from './routes-chat.js';
 import { registerCompanyRoutes } from './routes-companies.js';
+import { registerOcrRoutes } from './routes-ocr.js';
 import { registerRequestRoutes } from './routes-requests.js';
 import { registerShipRoutes } from './routes-ship.js';
 import type { MsEvents, MsGateway } from './moysklad.js';
@@ -126,6 +127,7 @@ export function buildApp(deps: Deps): FastifyInstance {
   registerRequestRoutes(app, deps);
   registerShipRoutes(app, deps);
   registerChatRoutes(app, deps, clock);
+  registerOcrRoutes(app);
 
   return app;
 }

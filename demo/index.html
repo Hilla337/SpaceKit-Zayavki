@@ -252,21 +252,21 @@ var SKMatch = (() => {
   var __getOwnPropDesc = Object.getOwnPropertyDescriptor;
   var __getOwnPropNames = Object.getOwnPropertyNames;
   var __hasOwnProp = Object.prototype.hasOwnProperty;
-  var __defNormalProp = (obj, key, value) => key in obj ? __defProp(obj, key, { enumerable: true, configurable: true, writable: true, value }) : obj[key] = value;
+  var __defNormalProp = (obj, key2, value) => key2 in obj ? __defProp(obj, key2, { enumerable: true, configurable: true, writable: true, value }) : obj[key2] = value;
   var __export = (target, all) => {
     for (var name in all)
       __defProp(target, name, { get: all[name], enumerable: true });
   };
   var __copyProps = (to, from, except, desc) => {
     if (from && typeof from === "object" || typeof from === "function") {
-      for (let key of __getOwnPropNames(from))
-        if (!__hasOwnProp.call(to, key) && key !== except)
-          __defProp(to, key, { get: () => from[key], enumerable: !(desc = __getOwnPropDesc(from, key)) || desc.enumerable });
+      for (let key2 of __getOwnPropNames(from))
+        if (!__hasOwnProp.call(to, key2) && key2 !== except)
+          __defProp(to, key2, { get: () => from[key2], enumerable: !(desc = __getOwnPropDesc(from, key2)) || desc.enumerable });
     }
     return to;
   };
   var __toCommonJS = (mod) => __copyProps(__defProp({}, "__esModule", { value: true }), mod);
-  var __publicField = (obj, key, value) => __defNormalProp(obj, typeof key !== "symbol" ? key + "" : key, value);
+  var __publicField = (obj, key2, value) => __defNormalProp(obj, typeof key2 !== "symbol" ? key2 + "" : key2, value);
 
   // src/matcher.ts
   var matcher_exports = {};
@@ -274,6 +274,7 @@ var SKMatch = (() => {
     CatalogIndex: () => CatalogIndex,
     catalogIndex: () => catalogIndex,
     confident: () => confident,
+    memoKey: () => memoKey,
     tokens: () => tokens
   });
   var SAME = {
@@ -281,78 +282,208 @@ var SKMatch = (() => {
     \u0433\u0438\u043F\u0441\u043E\u043A\u0430\u0440\u0442\u043E\u043D\u043D: "\u0433\u0438\u043F\u0441\u043E\u043A\u0430\u0440\u0442\u043E\u043D",
     \u0433\u0438\u043F\u0440\u043E\u043A: "gyproc",
     \u0433\u0432\u043B: "\u0433\u0438\u043F\u0441\u043E\u0432\u043E\u043B\u043E\u043A\u043D",
-    \u043A\u043D\u0430\u0443\u0444: "knauf",
+    \u0433\u043A\u043B\u0432: "\u0433\u0438\u043F\u0441\u043E\u043A\u0430\u0440\u0442\u043E\u043D \u0432\u043B\u0430\u0433\u043E\u0441\u0442\u043E\u0439\u043A",
     \u0432\u0430\u043B\u044C\u0442\u0435\u043A: "valtec",
     \u0432\u0430\u043B\u0442\u0435\u043A: "valtec",
     \u0446\u0435\u0440\u0435\u0437\u0438\u0442: "ceresit",
-    \u0440\u043E\u0442\u0431\u0430\u043D\u0434: "rotband",
-    \u0432\u043E\u043B\u043C\u0430: "volma",
     \u044E\u043D\u0438\u0441: "unis",
     \u0441\u0442\u0430\u0443\u0442: "stout",
     \u0448\u0442\u043E\u0443\u0442: "stout",
     \u043A\u043D\u0430\u0439\u0444: "knauf",
-    \u0442\u0435\u0445\u043D\u043E\u043D\u0438\u043A\u043E\u043B\u044C: "\u0442\u0435\u0445\u043D\u043E\u043D\u0438\u043A\u043E\u043B\u044C",
     \u0442\u0435\u043A\u0441\u0430\u0441: "texas",
-    \u0441\u0442\u0430\u0440\u0430\u0442\u0435\u043B\u0438: "\u0441\u0442\u0430\u0440\u0430\u0442\u0435\u043B",
-    \u043E\u0441\u043D\u043E\u0432\u0438\u0442: "osnovit",
-    \u0442\u0430\u0439\u0444\u0443\u043D: "\u0442\u0430\u0439\u0444\u0443\u043D",
-    \u0431\u0435\u0440\u0433\u0430\u0443\u0444: "bergauf",
-    \u0432\u0435\u0442\u043E\u043D\u0438\u0442: "vetonit",
     weber: "vetonit",
-    \u043F\u043B\u0438\u0442\u043E\u043D\u0438\u0442: "plitonit",
-    \u043B\u0438\u0442\u043E\u043A\u043E\u043B: "litokol",
-    \u043A\u0435\u0440\u043C\u0435\u0442: "kermet",
-    \u0440\u0435\u0445\u0430\u0443: "rehau",
-    \u0433\u0440\u0443\u043D\u0434\u0444\u043E\u0441: "grundfos",
+    \u0432\u0435\u0431\u0435\u0440: "vetonit",
+    ceresit: "ceresit",
+    \u043C\u0430\u043F\u0435\u0439: "mapei",
+    \u0431\u043E\u0441\u0442\u0438\u043A: "bostik",
+    \u0442\u0438\u043A\u043A\u0443\u0440\u0438\u043B\u0430: "tikkurila",
     "\u0441\u043C11": "cm11",
     \u0441\u043C: "cm",
     \u0441\u043A: "ck",
-    \u0432\u0440: "\u0432\u0440",
-    \u043D\u0440: "\u043D\u0440"
+    \u043F\u0435\u043D\u0430: "\u043F\u0435\u043D",
+    \u0441\u0430\u043C\u043E\u0440\u0435\u0437\u044B: "\u0441\u0430\u043C\u043E\u0440\u0435\u0437",
+    \u0448\u0443\u0440\u0443\u043F: "\u0441\u0430\u043C\u043E\u0440\u0435\u0437",
+    \u0433\u0438\u043F\u0441\u043E\u043A\u0430\u0440\u0442\u043E\u043D\u043D\u044B\u0439: "\u0433\u0438\u043F\u0441\u043E\u043A\u0430\u0440\u0442\u043E\u043D",
+    \u0432\u043B\u0430\u0433\u043E\u0441\u0442\u043E\u0439\u043A\u0438\u0439: "\u0432\u043B\u0430\u0433\u043E\u0441\u0442\u043E\u0439\u043A",
+    \u0432\u043B\u0430\u0433\u043E\u0441\u0442\u043E\u0439\u043A\u0430\u044F: "\u0432\u043B\u0430\u0433\u043E\u0441\u0442\u043E\u0439\u043A",
+    \u0432\u043B: "\u0432\u043B\u0430\u0433\u043E\u0441\u0442\u043E\u0439\u043A",
+    \u043E\u0446\u0438\u043D\u043A: "\u043E\u0446\u0438\u043D\u043A\u043E\u0432\u0430\u043D",
+    \u043E\u0446: "\u043E\u0446\u0438\u043D\u043A\u043E\u0432\u0430\u043D",
+    \u043D\u0435\u0440\u0436: "\u043D\u0435\u0440\u0436\u0430\u0432\u0435\u044E\u0449",
+    \u043C\u0435\u0442\u0430\u043B\u043B\u043E\u043F\u043B: "\u043C\u0435\u0442\u0430\u043B\u043B\u043E\u043F\u043B\u0430\u0441\u0442\u0438\u043A",
+    \u043C\u043F: "\u043C\u0435\u0442\u0430\u043B\u043B\u043E\u043F\u043B\u0430\u0441\u0442\u0438\u043A",
+    \u043F\u043F\u0440: "\u043F\u043E\u043B\u0438\u043F\u0440\u043E\u043F\u0438\u043B\u0435\u043D",
+    pp: "\u043F\u043E\u043B\u0438\u043F\u0440\u043E\u043F\u0438\u043B\u0435\u043D",
+    \u043F\u043B\u0438\u0442\u043E\u0447\u043D: "\u043F\u043B\u0438\u0442\u043A",
+    \u0448\u043F\u0430\u0442\u043B\u0435\u0432\u043A: "\u0448\u043F\u0430\u043A\u043B\u0435\u0432\u043A",
+    \u0448\u043F\u0430\u0442\u043B\u0435\u0432\u043A\u0430: "\u0448\u043F\u0430\u043A\u043B\u0435\u0432\u043A",
+    \u0448\u043F\u0430\u043A\u043B\u0451\u0432\u043A\u0430: "\u0448\u043F\u0430\u043A\u043B\u0435\u0432\u043A"
   };
   var EXPAND = {
     \u043F\u043F: ["\u043F\u0440\u043E\u0444\u0438\u043B", "\u043F\u043E\u0442\u043E\u043B\u043E\u0447\u043D"],
     \u043F\u043D: ["\u043F\u0440\u043E\u0444\u0438\u043B", "\u043D\u0430\u043F\u0440\u0430\u0432\u043B\u044F\u044E\u0449"],
     \u043F\u0441: ["\u043F\u0440\u043E\u0444\u0438\u043B", "\u0441\u0442\u043E\u0435\u0447\u043D"],
-    \u043F\u043F\u043D: ["\u043F\u0440\u043E\u0444\u0438\u043B", "\u043F\u043E\u0442\u043E\u043B\u043E\u0447\u043D", "\u043D\u0430\u043F\u0440\u0430\u0432\u043B\u044F\u044E\u0449"]
+    \u043F\u043F\u043D: ["\u043F\u0440\u043E\u0444\u0438\u043B", "\u043F\u043E\u0442\u043E\u043B\u043E\u0447\u043D", "\u043D\u0430\u043F\u0440\u0430\u0432\u043B\u044F\u044E\u0449"],
+    \u0432\u0432\u0433\u043D\u0433: ["\u0432\u0432\u0433\u043D\u0433"]
   };
-  var SKIP = /* @__PURE__ */ new Set(["\u0448\u0442", "\u0448\u0442\u0443\u043A", "\u0448\u0442\u0443\u043A\u0438", "\u043C\u0435\u0448\u043A", "\u043C\u0435\u0448\u043E\u043A", "\u043B\u0438\u0441\u0442", "\u043B\u0438\u0441\u0442\u043E\u0432", "\u0443\u043F\u0430\u043A", "\u0443\u043F\u0430\u043A\u043E\u0432\u043A", "\u043F\u0430\u0447\u043A", "\u0440\u0443\u043B\u043E\u043D", "\u043A\u043E\u043C\u043F\u043B", "\u043A\u043E\u043C\u043F\u043B\u0435\u043A\u0442", "\u043F\u043E", "\u0434\u043B\u044F", "\u043D\u0430", "\u0441", "\u0438", "\u0432", "\u0438\u0437", "\u043F\u043E\u0434", "\u043A", "\u043E\u0442"]);
+  var SKIP_WORDS = [
+    "\u0448\u0442",
+    "\u0448\u0442\u0443\u043A",
+    "\u0448\u0442\u0443\u043A\u0438",
+    "\u0448\u0442\u0443\u043A\u0430",
+    "\u043C\u0435\u0448\u043A",
+    "\u043C\u0435\u0448\u043E\u043A",
+    "\u043C\u0435\u0448",
+    "\u043B\u0438\u0441\u0442",
+    "\u043B\u0438\u0441\u0442\u043E\u0432",
+    "\u0443\u043F\u0430\u043A",
+    "\u0443\u043F\u0430\u043A\u043E\u0432\u043A",
+    "\u0443\u043F",
+    "\u043F\u0430\u0447\u043A",
+    "\u0440\u0443\u043B\u043E\u043D",
+    "\u0440\u0443\u043B",
+    "\u043A\u043E\u043C\u043F\u043B",
+    "\u043A\u043E\u043C\u043F\u043B\u0435\u043A\u0442",
+    "\u043F\u043E",
+    "\u0434\u043B\u044F",
+    "\u043D\u0430",
+    "\u0441",
+    "\u0438",
+    "\u0432",
+    "\u0438\u0437",
+    "\u043F\u043E\u0434",
+    "\u043A",
+    "\u043E\u0442",
+    "\u0438\u043B\u0438",
+    "nbsp",
+    "product",
+    "catalog",
+    "html",
+    "www",
+    "ru",
+    "https",
+    "http"
+  ];
   var ENDINGS = ["\u0430\u043C\u0438", "\u044F\u043C\u0438", "\u043E\u0433\u043E", "\u0435\u0433\u043E", "\u043E\u043C\u0443", "\u0435\u043C\u0443", "\u044B\u043C\u0438", "\u0438\u043C\u0438", "\u0430\u044F", "\u044F\u044F", "\u043E\u0435", "\u0435\u0435", "\u044B\u0435", "\u0438\u0435", "\u044B\u0439", "\u0438\u0439", "\u043E\u0439", "\u043E\u0432", "\u0435\u0432", "\u0430\u043C", "\u044F\u043C", "\u0430\u0445", "\u044F\u0445", "\u043E\u043C", "\u0435\u043C", "\u044B", "\u0438", "\u0430", "\u044F", "\u0443", "\u044E", "\u0435", "\u043E", "\u044C"];
+  var TR = {
+    \u0430: "a",
+    \u0431: "b",
+    \u0432: "v",
+    \u0433: "g",
+    \u0434: "d",
+    \u0435: "e",
+    \u0436: "zh",
+    \u0437: "z",
+    \u0438: "i",
+    \u0439: "y",
+    \u043A: "k",
+    \u043B: "l",
+    \u043C: "m",
+    \u043D: "n",
+    \u043E: "o",
+    \u043F: "p",
+    \u0440: "r",
+    \u0441: "s",
+    \u0442: "t",
+    \u0443: "u",
+    \u0444: "f",
+    \u0445: "h",
+    \u0446: "ts",
+    \u0447: "ch",
+    \u0448: "sh",
+    \u0449: "sch",
+    \u044A: "",
+    \u044B: "y",
+    \u044C: "",
+    \u044D: "e",
+    \u044E: "yu",
+    \u044F: "ya"
+  };
+  var LAT_ENDINGS = ["yami", "yaya", "ami", "ogo", "ego", "omu", "emu", "ymi", "imi", "aya", "yah", "yam", "oe", "ee", "ye", "ie", "yy", "iy", "oy", "ov", "ev", "am", "ah", "om", "em", "ya", "yu", "y", "i", "a", "u", "e", "o"];
   function stem(w) {
-    if (/^[\d.x/"]+$/.test(w)) return w;
-    for (const e of ENDINGS) if (w.length - e.length >= 4 && w.endsWith(e)) return w.slice(0, -e.length);
+    if (/[а-я]/.test(w)) {
+      for (const e of ENDINGS) if (w.length - e.length >= 4 && w.endsWith(e)) return w.slice(0, -e.length);
+      return w;
+    }
+    if (w.length >= 6 && /^[a-z]+$/.test(w)) {
+      for (const e of LAT_ENDINGS) if (w.length - e.length >= 4 && w.endsWith(e)) return w.slice(0, -e.length);
+    }
     return w;
   }
+  function key(w) {
+    if (/[а-я]/.test(w)) return [...w].map((c) => {
+      var _a;
+      return (_a = TR[c]) != null ? _a : c;
+    }).join("");
+    return w.replace(/shch/g, "sch").replace(/kh/g, "h").replace(/iy\b/g, "y").replace(/yy\b/g, "y");
+  }
+  var SKIP = new Set(SKIP_WORDS.map((w) => key(stem(w))));
   function tokens(s) {
-    var _a, _b, _c;
-    const t = s.toLowerCase().replace(/ё/g, "\u0435").replace(/(\d),(\d)/g, "$1.$2").replace(/(\d)\s*[xх*×]\s*(?=\d)/g, "$1x");
+    var _a, _b;
+    const t = s.toLowerCase().replace(/ё/g, "\u0435").replace(/["″“”«»']/g, " ").replace(/(\d),(\d)/g, "$1.$2").replace(/(\d)\s*[xх*×]\s*(?=\d)/g, "$1x");
     const out = [];
-    for (const raw of (_a = t.match(/[a-zа-я]+\d*|\d+(?:[./x]\d+)*"?/g)) != null ? _a : []) {
-      if (EXPAND[raw]) {
-        out.push(...EXPAND[raw]);
-        continue;
-      }
-      const w = (_b = SAME[raw]) != null ? _b : raw;
-      const st = (_c = SAME[stem(w)]) != null ? _c : stem(w);
+    const push = (w) => {
+      const st = key(stem(w));
       out.push(st);
       if (/^\d[\d.]*(x\d[\d.]*)+$/.test(st)) out.push(...st.split("x"));
+    };
+    for (const raw of (_a = t.match(/[a-zа-я]+\d*|\d+(?:[./x]\d+)*/g)) != null ? _a : []) {
+      if (EXPAND[raw]) {
+        EXPAND[raw].forEach(push);
+        continue;
+      }
+      const same = (_b = SAME[raw]) != null ? _b : SAME[stem(raw)];
+      if (same) same.split(" ").forEach(push);
+      else push(raw);
     }
     return out;
+  }
+  function memoKey(s) {
+    return [...new Set(tokens(s).filter((t) => !SKIP.has(t)))].sort().join(" ");
+  }
+  function dist(a, b, max) {
+    if (Math.abs(a.length - b.length) > max) return max + 1;
+    const n = b.length;
+    let pp = new Array(n + 1).fill(0), p = Array.from({ length: n + 1 }, (_, j) => j), c = new Array(n + 1).fill(0);
+    for (let i = 1; i <= a.length; i++) {
+      c[0] = i;
+      let rowMin = i;
+      for (let j = 1; j <= n; j++) {
+        const cost = a[i - 1] === b[j - 1] ? 0 : 1;
+        let v = Math.min(p[j] + 1, c[j - 1] + 1, p[j - 1] + cost);
+        if (i > 1 && j > 1 && a[i - 1] === b[j - 2] && a[i - 2] === b[j - 1]) v = Math.min(v, pp[j - 2] + 1);
+        c[j] = v;
+        if (v < rowMin) rowMin = v;
+      }
+      if (rowMin > max) return max + 1;
+      [pp, p, c] = [p, c, pp];
+    }
+    return p[n];
   }
   var CatalogIndex = class {
     constructor(rows) {
       __publicField(this, "docs", []);
       __publicField(this, "byTok", /* @__PURE__ */ new Map());
+      __publicField(this, "sorted");
+      __publicField(this, "byFirst", /* @__PURE__ */ new Map());
       __publicField(this, "idfCache", /* @__PURE__ */ new Map());
+      __publicField(this, "nearCache", /* @__PURE__ */ new Map());
       for (const row of rows) {
         const i = this.docs.length;
         const toks = new Set(tokens(row.name));
-        this.docs.push({ row, toks });
+        this.docs.push({ row, n: toks.size });
         for (const t of toks) {
           const l = this.byTok.get(t);
           if (l) l.push(i);
           else this.byTok.set(t, [i]);
         }
+      }
+      this.sorted = [...this.byTok.keys()].sort();
+      for (const t of this.sorted) {
+        if (t.length < 4 || /^\d/.test(t)) continue;
+        const l = this.byFirst.get(t[0]);
+        if (l) l.push(t);
+        else this.byFirst.set(t[0], [t]);
       }
     }
     get size() {
@@ -367,38 +498,75 @@ var SKMatch = (() => {
       }
       return v;
     }
-    hasPrefix(t) {
-      if (t.length < 4 || /^\d/.test(t)) return false;
-      for (const tok of this.byTok.keys()) if (tok.length >= 4 && (tok.startsWith(t) || t.startsWith(tok))) return true;
-      return false;
+    /**
+     * Слова каталога, которые засчитываем слову запроса, и с каким весом:
+     * точно — 1; одно — начало другого (от 4 букв: «проникн» и «proniknoveniya») — 0.8; опечатка в 1–2 буквы — 0.75.
+     */
+    near(t) {
+      var _a;
+      const c = this.nearCache.get(t);
+      if (c) return c;
+      const out = [];
+      if (this.byTok.has(t)) out.push([t, 1]);
+      if (t.length >= 4 && !/^\d/.test(t)) {
+        const seen = /* @__PURE__ */ new Set([t]);
+        let lo = 0, hi = this.sorted.length;
+        while (lo < hi) {
+          const m = lo + hi >> 1;
+          if (this.sorted[m] < t) lo = m + 1;
+          else hi = m;
+        }
+        for (let i = lo; i < this.sorted.length && this.sorted[i].startsWith(t); i++) {
+          const w = this.sorted[i];
+          if (!seen.has(w)) {
+            seen.add(w);
+            out.push([w, 0.8]);
+          }
+        }
+        for (let l = Math.max(4, Math.ceil(t.length * 0.6)); l < t.length; l++) {
+          const w = t.slice(0, l);
+          if (this.byTok.has(w) && !seen.has(w)) {
+            seen.add(w);
+            out.push([w, 0.8]);
+          }
+        }
+        if (!this.byTok.has(t) && t.length >= 5) {
+          const max = t.length >= 8 ? 2 : 1;
+          for (const w of (_a = this.byFirst.get(t[0])) != null ? _a : []) if (!seen.has(w) && dist(t, w, max) <= max) out.push([w, 0.75]);
+        }
+      }
+      this.nearCache.set(t, out);
+      return out;
     }
     /** Лучшие k товаров для строки заказчика. */
     suggest(query, k = 3) {
       const q = [...new Set(tokens(query).filter((t) => !SKIP.has(t)))];
       if (q.length === 0) return [];
-      const known = q.filter((t) => this.byTok.has(t) || this.hasPrefix(t)).map((t) => this.idf(t));
+      const near = q.map((t) => this.near(t));
+      const wOf = (qi) => Math.max(...near[qi].map(([w]) => this.idf(w)));
+      const known = q.map((_, qi) => near[qi].length ? wOf(qi) : null).filter((x) => x !== null);
       if (known.length === 0) return [];
       const floor = Math.min(...known);
-      const weights = q.map((t) => this.byTok.has(t) || this.hasPrefix(t) ? this.idf(t) : floor);
+      const weights = q.map((_, qi) => near[qi].length ? wOf(qi) : floor);
       const total = weights.reduce((a, b) => a + b, 0) || 1;
       const scores = /* @__PURE__ */ new Map();
-      q.forEach((t, qi) => {
-        var _a, _b;
-        const w = weights[qi];
+      const matched = /* @__PURE__ */ new Map();
+      q.forEach((_, qi) => {
+        var _a, _b, _c, _d;
         const hits = /* @__PURE__ */ new Map();
-        for (const d of (_a = this.byTok.get(t)) != null ? _a : []) hits.set(d, 1);
-        if (t.length >= 4 && !/^\d/.test(t)) {
-          for (const [tok, list] of this.byTok) {
-            if (tok === t || tok.length < 4 || !(tok.startsWith(t) || t.startsWith(tok))) continue;
-            for (const d of list) if (!hits.has(d)) hits.set(d, 0.8);
-          }
+        for (const [w, f] of near[qi]) for (const d of (_a = this.byTok.get(w)) != null ? _a : []) if (((_b = hits.get(d)) != null ? _b : 0) < f) hits.set(d, f);
+        for (const [d, f] of hits) {
+          scores.set(d, ((_c = scores.get(d)) != null ? _c : 0) + weights[qi] * f);
+          matched.set(d, ((_d = matched.get(d)) != null ? _d : 0) + 1);
         }
-        for (const [d, f] of hits) scores.set(d, ((_b = scores.get(d)) != null ? _b : 0) + w * f);
       });
-      return [...scores.entries()].map(([d, s]) => ({ d: this.docs[d].row, score: Math.round(s / total * 100) / 100 })).sort((a, b) => {
+      return [...scores.entries()].map(([d, s]) => {
+        var _a;
+        return { d: this.docs[d], score: Math.round(s / total * 100) / 100, prec: ((_a = matched.get(d)) != null ? _a : 0) / (this.docs[d].n || 1) };
+      }).sort((a, b) => {
         var _a, _b;
-        return b.score - a.score || Number(((_a = b.d.stock) != null ? _a : 0) > 0) - Number(((_b = a.d.stock) != null ? _b : 0) > 0) || a.d.name.length - b.d.name.length;
-      }).slice(0, k).map(({ d, score }) => ({ skuId: d.id, name: d.name, price: d.price, stock: d.stock, score }));
+        return b.score - a.score || b.prec - a.prec || Number(((_a = b.d.row.stock) != null ? _a : 0) > 0) - Number(((_b = a.d.row.stock) != null ? _b : 0) > 0) || a.d.row.name.length - b.d.row.name.length;
+      }).slice(0, k).map(({ d, score }) => ({ skuId: d.row.id, name: d.row.name, price: d.row.price, stock: d.row.stock, score }));
     }
   };
   function confident(s) {
@@ -410,12 +578,12 @@ var SKMatch = (() => {
     const sig = (await db.query(
       "SELECT count(*)::text AS n, max(updated_at)::text AS t, max(stock_at)::text AS s FROM catalog WHERE active"
     )).rows[0];
-    const key = `${sig.n}|${sig.t}|${sig.s}`;
+    const key2 = `${sig.n}|${sig.t}|${sig.s}`;
     const c = cache.get(db);
-    if (c && c.sig === key) return c.index;
+    if (c && c.sig === key2) return c.index;
     const rows = await db.query("SELECT id, name, price, stock FROM catalog WHERE active");
     const index = new CatalogIndex(rows.rows.map((r) => ({ id: Number(r.id), name: r.name, price: Number(r.price), stock: r.stock === null ? null : Number(r.stock) })));
-    cache.set(db, { sig: key, index });
+    cache.set(db, { sig: key2, index });
     return index;
   }
   return __toCommonJS(matcher_exports);
@@ -864,6 +1032,8 @@ var SKMatch = (() => {
         if (method === 'POST' && /\/attachments$/.test(path)) { var up = handleUpload(path, Object.assign({ url: url }, init), me(token)); save(); return Response.json(up, { status: 201 }); }
         var ap = path.match(/^\/attachments\/(\d+)\/append$/);
         if (method === 'POST' && ap) return Response.json(handleAppend(Number(ap[1]), init, me(token), Number(query.get('offset'))));
+        // Распознавание фото работает на сервере (Tesseract); в демо сервера нет.
+        if (method === 'POST' && path === '/ocr') return Response.json({ error: 'ocr_unavailable' }, { status: 501 });
         var am = path.match(/^\/attachments\/(\d+)$/);
         if (am) return new Response(attachment(Number(am[1]), me(token)));
         for (var i = 0; i < routes.length; i++) {
@@ -1570,8 +1740,8 @@ function viewNew() {
 function renderNew() {
   var d = S.draft, objs = S.objects || [];
   var h = '<div class="wrap"><h1>Новая заявка</h1>';
-  h += '<h2>Товары</h2><div class="card paste"><div class="pick"><div class="row"><input class="inp sp" id="custCat" placeholder="Каталог или смета Петровича" autocomplete="off" enterkeyhint="search">' +
-    '<button class="cb" data-act="pickSheet" title="Загрузить смету Петровича (.xls)" aria-label="Загрузить смету Петровича">' + ic('clip') + '</button></div><div id="ddCust"></div></div></div>';
+  h += '<h2>Товары</h2><div class="card paste"><div class="pick"><div class="row"><input class="inp sp" id="custCat" placeholder="Каталог, список, смета, фото или ссылка" autocomplete="off" enterkeyhint="search">' +
+    '<button class="cb" data-act="pickSheet" title="Загрузить смету (.xls), фото списка или PDF" aria-label="Загрузить смету, фото или PDF">' + ic('clip') + '</button></div><div id="ddCust"></div></div></div>';
   if (d.items.length) {
     h += '<div style="margin-top:8px">' + d.items.map(function (it, i) {
       return '<div class="pos"><div class="row"><b class="sp">' + esc(it.name) + '</b>' +
@@ -1636,9 +1806,12 @@ function parseLine(l) {
   l = l.trim().replace(/^\d+[.)]\s+/, '').replace(/^[-•*–]\s*/, '');
   if (!l) return null;
   var url = (l.match(/https?:\/\/\S+/) || [])[0], p = url ? parseLink(url) : { store: '', code: '' }, rest = url ? l.replace(url, '').trim() : l;
+  // Строка таблицы «… 20 меш 450,00 9 000,00»: цены и суммы в конце — не количество.
+  rest = rest.replace(/(\s+\d{1,3}(?:[\s\u00a0]\d{3})*[.,]\d{2}\s*(?:₽|руб\.?|р\.?)?)+\s*$/i, '').trim();
   var m = rest.match(/^(.*?)[\s,;:—–\-x×*]*(\d+(?:[.,]\d+)?)\s*([а-яё²2.\s]{0,10})$/i), name = rest, qty = 1, unit = 'шт';
   if (m && (m[3].trim() === '' || UNIT_RX.test(m[3].trim()))) { name = m[1].replace(/[\s,;:—–\-]+$/, '').trim(); qty = parseFloat(m[2].replace(',', '.')); unit = normUnit(m[3]); }
   if (!name && p.cart) name = p.kind + ' Петровича по ссылке, список уточнит менеджер';
+  if (!name && url && !p.cart) name = slugName(url);
   if (!name && p.code) name = 'Товар ' + p.store + ', код ' + p.code;
   // Ссылку без названия не теряем: менеджер откроет её и подберёт товар сам.
   if (!name && url) name = 'Товар по ссылке' + (p.store && p.store !== 'Другой' ? ' (' + p.store + ')' : '');
@@ -1646,9 +1819,34 @@ function parseLine(l) {
   return { name: name, qty: qty || 1, unit: unit, url: url || '', store: p.store, code: p.code, cart: !!p.cart };
 }
 
+// Название товара из адреса страницы магазина: …/shtukaturka-gipsovaya-knauf-rotband-30-kg-82037525/ → «shtukaturka gipsovaya knauf rotband 30 kg».
+// Страницу не открываем: подбор по нашему каталогу понимает транслит.
+function slugName(u) {
+  var segs = u.split(/[?#]/)[0].split('/').filter(Boolean).slice(2);
+  for (var i = segs.length - 1; i >= 0; i--) {
+    var w; try { w = decodeURIComponent(segs[i]); } catch (e) { w = segs[i]; }
+    w = w.replace(/\.(html?|php)$/i, '').replace(/[-_+]+/g, ' ').replace(/\s*\b\d{5,}\b\s*$/, '').trim();
+    if ((w.match(/[a-zа-яё]{3,}/gi) || []).length >= 2) return w;
+  }
+  return '';
+}
+// Текст с фото (распознан на сервере): правим типичные ошибки распознавания и убираем заголовки.
+function cleanOcr(t) {
+  // \b в JS не понимает русских букв, поэтому границы слов — явными группами (без lookbehind: его нет в старых Safari).
+  var E = '(?![a-zа-яё0-9])', B = '(^|[^a-zа-яё0-9])';
+  var R = function (src) { return new RegExp(src, 'gi'); };
+  return t.split('\n').map(function (l) {
+    return l.replace(/[|_~«»]/g, ' ')
+      .replace(R(B + '[зэ](?=\\d)'), '$13').replace(/(\d)[ЗзЭэ](?![а-яё])/g, '$13').replace(/(\d)[OoОо](?=\d)/g, '$10').replace(/(\d)[OoОо](?![a-zа-яё0-9])/g, '$10')
+      .replace(R('(\\d)\\s*mm' + E), '$1 мм').replace(R('(\\d)\\s*m' + E), '$1 м').replace(R('(\\d)\\s*[nл]' + E), '$1 л').replace(R('(\\d)\\s*(?:kr|kг|кr)' + E), '$1 кг')
+      .replace(R(B + '(?:yn|ynak)' + E), '$1уп').replace(R(B + '(?:wt|шt)' + E), '$1шт').replace(/\s{2,}/g, ' ').trim();
+  }).filter(function (l) {
+    return (l.match(/[a-zа-яё]/gi) || []).length >= 3 && !/^(заявка|итого|всего|сумма|адрес|объект|дата|тел|телефон|наименование|позиция|№\s*п)/i.test(l);
+  }).join('\n');
+}
 // Вставили в поле поиска несколько строк: это смета. Скопированные из Excel ячейки разбираем как таблицу,
 // обычный текст — по строкам (название, количество, единица, ссылка на товар Петровича).
-function importPastedText(text) {
+function importPastedText(text, from) {
   var bytes = new TextEncoder().encode(text);
   window.SKSheet.readTable(bytes).then(function (rows) {
     var cols = window.SKSheet.findColumns(rows), items, cartLink = false;
@@ -1659,7 +1857,7 @@ function importPastedText(text) {
       items = parsed.map(function (x) { var y = Object.assign({}, x); delete y.cart; if (x.cart) y.note = 'Ссылка на корзину или смету Петровича: ' + x.url; return y; });
     }
     if (!items.length) return toast('Не нашёл товаров в тексте', true);
-    addDraftItems(items, 'Добавлено позиций: ' + items.length + '. Проверьте количество');
+    addDraftItems(items, (from || 'Добавлено позиций: ') + items.length + '. Проверьте количество');
     if (cartLink) ask('Корзину или смету по ссылке прочитать нельзя', { text: 'Сайт Петровича не разрешает приложениям открывать корзины и сметы. Сохраните смету, скачайте её («Сметы» → смета → «Скачать») и загрузите файл скрепкой в поле поиска. Ссылку мы сохранили: менеджер сможет открыть её', ok: 'Понятно', cancel: 'Закрыть' });
   }).catch(function () { toast('Не получилось разобрать текст', true); });
 }
@@ -1687,6 +1885,44 @@ function sheetItem(r, petrovich) {
   }
   return it;
 }
+var OCR_RX = /\.(jpe?g|png|webp|heic|heif|bmp|tiff?|pdf)$/i;
+function importFile(file) {
+  if (!file || !S.draft) return;
+  if (SHEET_RX.test(file.name)) return importSheet(file);
+  if (/^image\//.test(file.type) || file.type === 'application/pdf' || OCR_RX.test(file.name || '')) return importOcr(file);
+  toast('Подойдёт смета Excel (.xls, .xlsx, .csv), фото списка или PDF', true);
+}
+// Фото уменьшаем в браузере (до 2000 точек по большей стороне): быстрее грузится и лучше распознаётся.
+function shrinkImage(file) {
+  return new Promise(function (res, rej) {
+    var url = URL.createObjectURL(file), img = new Image();
+    img.onload = function () {
+      var k = Math.min(1, 2000 / Math.max(img.naturalWidth, img.naturalHeight)), c = document.createElement('canvas');
+      c.width = Math.round(img.naturalWidth * k); c.height = Math.round(img.naturalHeight * k);
+      var g = c.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height); g.drawImage(img, 0, 0, c.width, c.height);
+      URL.revokeObjectURL(url);
+      c.toBlob(function (b) { b ? res(b) : rej(new Error('Не получилось прочитать фото')); }, 'image/jpeg', 0.88);
+    };
+    img.onerror = function () { URL.revokeObjectURL(url); rej(new Error('Этот формат фото браузер не открывает. Сделайте снимок экрана или сохраните как JPEG')); };
+    img.src = url;
+  });
+}
+function importOcr(file) {
+  var pdf = file.type === 'application/pdf' || /\.pdf$/i.test(file.name || '');
+  if (pdf && file.size > 2400000) return toast('PDF больше 2,4 МБ. Отправьте нужные страницы фото или снимком экрана', true);
+  toast('Распознаю ' + (pdf ? 'PDF' : 'фото') + '…');
+  (pdf ? Promise.resolve(file) : shrinkImage(file)).then(function (blob) {
+    var h = { 'Content-Type': pdf ? 'application/pdf' : 'image/jpeg' }; if (S.token) h.Authorization = 'Bearer ' + S.token;
+    return net('/ocr', { method: 'POST', headers: h, body: blob }, 90000);
+  }).then(function (r) {
+    return r.json().catch(function () { return {}; }).then(function (j) {
+      if (!r.ok) throw new Error(j.error === 'ocr_unavailable' ? (window.SK_DEMO ? 'В демо распознавание фото недоступно: оно работает на сервере' : 'Распознавание пока не включено на сервере') : 'Не получилось распознать. Сфотографируйте ровнее и при хорошем свете');
+      var text = cleanOcr(j.text || '');
+      if (!text) throw new Error('На ' + (pdf ? 'файле' : 'фото') + ' не нашёл текста. Рукописный список лучше отправить менеджеру в переписку после заявки');
+      importPastedText(text, 'Распознано позиций: ');
+    });
+  }).catch(fail);
+}
 function importSheet(file) {
   if (!file || !S.draft) return;
   if (!SHEET_RX.test(file.name)) return toast('Нужен файл Excel (.xls, .xlsx) или .csv', true);
@@ -1700,7 +1936,7 @@ function importSheet(file) {
     addDraftItems(items, (cols && cols.petrovich ? 'Смета Петровича: ' : 'Из файла: ') + items.length + ' поз. Проверьте количество');
   }).catch(function () { toast('Не получилось прочитать файл. Скачайте смету у Петровича заново', true); });
 }
-(function () { var f = document.createElement('input'); f.type = 'file'; f.id = 'sheetIn'; f.accept = '.xls,.xlsx,.csv,application/vnd.ms-excel,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,text/csv'; f.hidden = true; document.body.appendChild(f); })();
+(function () { var f = document.createElement('input'); f.type = 'file'; f.id = 'sheetIn'; f.accept = '.xls,.xlsx,.csv,application/vnd.ms-excel,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,text/csv,image/*,.pdf,application/pdf'; f.hidden = true; document.body.appendChild(f); })();
 
 function submitNew() {
   var d = S.draft;
@@ -2191,8 +2427,9 @@ document.addEventListener('dblclick', function (ev) {
 document.addEventListener('paste', function (ev) {
   if (ev.target.id !== 'custCat' || !S.draft || !ev.clipboardData) return;
   var f = ev.clipboardData.files && ev.clipboardData.files[0], text = ev.clipboardData.getData('text') || '';
-  if (f) { ev.preventDefault(); return importSheet(f); }
-  if (/\n/.test(text.trim())) { ev.preventDefault(); importPastedText(text); }
+  if (f) { ev.preventDefault(); return importFile(f); }
+  // Несколько строк или ссылка на товар — разбираем как список.
+  if (/\n/.test(text.trim()) || /^https?:\/\/\S+$/.test(text.trim())) { ev.preventDefault(); importPastedText(text); }
 });
 
 document.addEventListener('input', function (ev) {
@@ -2212,7 +2449,7 @@ document.addEventListener('keydown', function (ev) {
 });
 document.addEventListener('change', function (ev) {
   if (ev.target.id === 'fileIn') { sendFiles(ev.target.files); ev.target.value = ''; }
-  if (ev.target.id === 'sheetIn') { importSheet(ev.target.files[0]); ev.target.value = ''; }
+  if (ev.target.id === 'sheetIn') { importFile(ev.target.files[0]); ev.target.value = ''; }
 });
 document.addEventListener('paste', function (ev) {
   if (!chatEnabled() || !ev.clipboardData || !ev.clipboardData.files.length) return;
@@ -2229,7 +2466,7 @@ document.addEventListener('drop', function (ev) {
   var box = ev.target.closest && ev.target.closest('#chatbox, .card.paste'); if (!box) return;
   ev.preventDefault(); var d = box.querySelector('.drop'); if (d) d.remove();
   if (!ev.dataTransfer || !ev.dataTransfer.files.length) return;
-  if (box.id === 'chatbox') sendFiles(ev.dataTransfer.files); else importSheet(ev.dataTransfer.files[0]);
+  if (box.id === 'chatbox') sendFiles(ev.dataTransfer.files); else importFile(ev.dataTransfer.files[0]);
 });
 
 // ---------- клиенты (менеджер, админ) ----------

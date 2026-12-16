@@ -314,4 +314,16 @@ test('строка заказчика подбирается по названи
   assert.equal((await call(admin, 'POST', `/requests/${id}/status`, { to: 'work' })).statusCode, 200);
   assert.equal((await call(admin, 'PATCH', `/requests/${id}/items/${v.items[0].id}`, { price: 440 })).statusCode, 200);
   assert.equal((await call(admin, 'GET', `/requests/${id}`)).json().items[0].autoMatch, false);
+
+  // Менеджер выбрал коллектор — в следующей заявке «Коллектор» подберётся сам (память подбора, без учёта регистра и порядка слов).
+  assert.equal((await call(admin, 'PATCH', `/requests/${id}/items/${v.items[1].id}`, { skuId: v.items[1].suggest[1].skuId })).statusCode, 200);
+  const r2 = (await call(ann, 'POST', '/requests', { object: objectOk, items: [{ name: 'Коллектор', qty: 2 }] })).json();
+  const v2 = (await call(admin, 'GET', `/requests/${r2.id}`)).json();
+  assert.equal(v2.items[0].skuId, v.items[1].suggest[1].skuId);
+  assert.equal(v2.items[0].autoMatch, true);
+  // «Не тот товар» — память забывает.
+  assert.equal((await call(admin, 'POST', `/requests/${r2.id}/status`, { to: 'work' })).statusCode, 200);
+  assert.equal((await call(admin, 'PATCH', `/requests/${r2.id}/items/${v2.items[0].id}`, { skuId: null })).statusCode, 200);
+  const r3 = (await call(ann, 'POST', '/requests', { object: objectOk, items: [{ name: 'коллектор', qty: 1 }] })).json();
+  assert.equal((await call(admin, 'GET', `/requests/${r3.id}`)).json().items[0].skuId, null);
 });

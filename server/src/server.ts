@@ -27,6 +27,16 @@ const msStatus: { token: boolean; write: boolean; webhooks: boolean; catalog: Ms
 };
 const msErr = (err: unknown) => (err instanceof Error ? err.message : String(err)).slice(0, 300);
 app.get('/health/ms', async () => msStatus);
+// Есть ли на сервере распознавание фото (tesseract с русским): видно в журнале сценария стенда.
+app.get('/health/ocr', async () => {
+  try {
+    const { execFileSync } = await import('node:child_process');
+    const langs = execFileSync('tesseract', ['--list-langs'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] });
+    return { ok: /\brus\b/.test(langs) };
+  } catch {
+    return { ok: false };
+  }
+});
 
 if (config.smsProvider === 'console') {
   const stopSms = startSmsWorker(db, new ConsoleSmsSender(), { onError: (err) => app.log.error({ err }, 'ошибка отправки SMS') });

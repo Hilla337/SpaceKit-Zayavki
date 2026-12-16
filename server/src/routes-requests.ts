@@ -8,7 +8,7 @@ import { MsPrecondition, pushOrder } from './ms-orders.js';
 import { addHistory, customersOfCompany, notifyCustomers, notifyUsers, staffOfCompany } from './services.js';
 import { checkTransition } from './statuses.js';
 import type { AccountStatus, CompanyInfo, RequestInfo, RequestStatus } from './types.js';
-import { catalogIndex, confident, type Suggestion } from './matcher.js';
+import { catalogIndex, confident, memoKey, type Suggestion } from './matcher.js';
 
 const UNITS = ['шт', 'м²', 'м', 'уп', 'меш', 'кг', 'л', 'рул', 'лист', 'пар', 'компл'];
 const LIFTS = ['грузовой', 'пассажирский', 'нет'];
@@ -233,6 +233,19 @@ export function registerRequestRoutes(app: FastifyInstance, deps: Deps): void {
           }
           // Иначе ищем по названию в нашем каталоге; подбираем только явного победителя, менеджер это видит и проверяет.
           let auto = false;
+          // Сначала память: так эту строку уже сопоставлял менеджер.
+          if (match === 'none' && it.skuId === undefined) {
+            const k = memoKey(it.name);
+            const c = k
+              ? await q.query<{ id: number; price: string }>('SELECT c.id, c.price FROM match_memory m JOIN catalog c ON c.id = m.sku_id WHERE m.key = $1 AND c.active', [k])
+              : { rows: [] };
+            if (c.rows[0]) {
+              match = 'found';
+              skuId = c.rows[0].id;
+              price = Number(c.rows[0].price);
+              auto = true;
+            }
+          }
           if (match === 'none' && it.skuId === undefined && index) {
             const s = index.suggest(it.name);
             if (confident(s)) {
@@ -585,6 +598,19 @@ export function registerRequestRoutes(app: FastifyInstance, deps: Deps): void {
           price = req.body.price;
         }
 
+        // Запоминаем выбор менеджера для таких же строк в следующих заявках; «не тот товар» — забываем.
+        if (req.body.skuId !== undefined) {
+          const k = memoKey(item.name);
+          if (k && sku !== null) {
+            await q.query(
+              `INSERT INTO match_memory (key, sku_id) VALUES ($1, $2)
+               ON CONFLICT (key) DO UPDATE SET sku_id = EXCLUDED.sku_id, hits = CASE WHEN match_memory.sku_id = EXCLUDED.sku_id THEN match_memory.hits + 1 ELSE 1 END, updated_at = now()`,
+              [k, sku],
+            );
+          } else if (k && item.sku_id !== null) {
+            await q.query('DELETE FROM match_memory WHERE key = $1 AND sku_id = $2', [k, item.sku_id]);
+          }
+        }
         // Менеджер посмотрел позицию — пометка «подобрано автоматически» больше не нужна.
         await q.query('UPDATE request_items SET match_state = $2, sku_id = $3, price = $4, auto_match = false WHERE id = $1', [itemId, match, sku, price]);
         return { ok: true };
