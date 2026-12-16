@@ -222,21 +222,37 @@ export function registerCompanyRoutes(app: FastifyInstance, deps: Deps, _clock: 
   );
 
   // Телефон сотрудника (например, у четырёх менеджеров из начальных данных его нет). Только админ.
-  app.patch<{ Params: { id: string }; Body: { phone: string } }>(
+  // Телефон и роль сотрудника (меняет только админ; свою роль сменить нельзя, чтобы не остаться без админа).
+  app.patch<{ Params: { id: string }; Body: { phone?: string; role?: 'manager' | 'picker' | 'admin' | 'driver' | 'logist' } }>(
     '/staff/:id',
     {
       preHandler: app.authenticate,
-      schema: { body: { type: 'object', required: ['phone'], additionalProperties: false, properties: { phone: { type: 'string', maxLength: 40 } } } },
+      schema: { body: { type: 'object', minProperties: 1, additionalProperties: false, properties: {
+        phone: { type: 'string', maxLength: 40 }, role: { type: 'string', enum: ['manager', 'picker', 'admin', 'driver', 'logist'] } } } },
     },
     async (req, reply) => {
       if (!canReassignCompany(req.user!)) return reply.code(403).send({ error: 'forbidden' });
       const id = parseId(req.params.id);
-      const phone = normalizePhone(req.body.phone);
       if (!id) return reply.code(404).send({ error: 'not_found' });
-      if (!phone) return reply.code(400).send({ error: 'bad_phone' });
-      if ((await db.query('SELECT 1 FROM users WHERE phone = $1 AND id <> $2', [phone, id])).rows[0]) return reply.code(409).send({ error: 'phone_taken' });
-      const r = await db.query(`UPDATE users SET phone = $2 WHERE id = $1 AND role <> 'customer' RETURNING id`, [id, phone]);
-      if (!r.rows[0]) return reply.code(404).send({ error: 'not_found' });
+      const cur = (await db.query<{ role: string }>(`SELECT role FROM users WHERE id = $1 AND role <> 'customer'`, [id])).rows[0];
+      if (!cur) return reply.code(404).send({ error: 'not_found' });
+      if (req.body.phone !== undefined) {
+        const phone = normalizePhone(req.body.phone);
+        if (!phone) return reply.code(400).send({ error: 'bad_phone' });
+        if ((await db.query('SELECT 1 FROM users WHERE phone = $1 AND id <> $2', [phone, id])).rows[0]) return reply.code(409).send({ error: 'phone_taken' });
+        await db.query('UPDATE users SET phone = $2 WHERE id = $1', [id, phone]);
+      }
+      const role = req.body.role;
+      if (role !== undefined && role !== cur.role) {
+        if (id === req.user!.id) return reply.code(409).send({ error: 'own_role' });
+        // Менеджер с клиентами: сначала передать клиентов, иначе они останутся без менеджера.
+        if (cur.role === 'manager' && (await db.query('SELECT 1 FROM companies WHERE manager_id = $1', [id])).rows[0]) return reply.code(409).send({ error: 'has_clients' });
+        await db.tx(async (q) => {
+          await q.query('UPDATE users SET role = $2::user_role WHERE id = $1', [id, role]);
+          // Новая роль — новые права: старые входы закрываем.
+          await q.query('DELETE FROM sessions WHERE user_id = $1', [id]);
+        });
+      }
       return { ok: true };
     },
   );

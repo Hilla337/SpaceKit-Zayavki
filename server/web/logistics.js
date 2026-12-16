@@ -7,6 +7,7 @@ Object.assign(ERR, {
   already_planned: 'Заявка уже в другом рейсе', bad_coords: 'Не понял координаты. Вставьте ссылку из Яндекс Карт или «55.75, 37.61»',
   bad_driver: 'Водитель не найден', bad_vehicle: 'Машина не найдена', bad_trip_status: 'Рейс уже в пути или завершён', empty_trip: 'В рейсе нет точек',
   stop_closed: 'Точка уже закрыта', stops_open: 'Сначала закройте все точки', trip_done: 'Рейс уже завершён', trip_not_started: 'Сначала нажмите «Выехал»',
+  own_role: 'Свою роль сменить нельзя', has_clients: 'Сначала передайте клиентов этого менеджера другому',
   bad_request_ids: 'Заявка не найдена или не ждёт доставки', bad_attachment: 'Файл не найден', bad_kind: 'Неизвестная таблица',
 });
 ROLE.driver = 'Водитель';
@@ -19,7 +20,7 @@ var LG = (function () {
   var STOP_CLS = { wait: 'work', arrived: 'confirm', done: 'shipped', partial: 'assembly', failed: 'blocked' };
   var L = { day: null, board: null, sel: {}, veh: {}, tab: 'day', vehicles: null, drivers: null, settings: null, my: null, from: null, to: null, q: '' };
 
-  function isLog() { return S.me && S.me.status === 'approved' && (S.me.role === 'admin' || S.me.role === 'logist'); }
+  function isLog() { return S.me && S.me.status === 'approved' && (S.me.role === 'admin' || S.me.role === 'logist' || S.me.role === 'picker'); }
   function today() { return new Date(Date.now() + 3 * 3600000).toISOString().slice(0, 10); }
   function addDays(d, n) { return new Date(new Date(d + 'T00:00:00Z').getTime() + n * 86400000).toISOString().slice(0, 10); }
   function dmy(d) { return d ? d.slice(8, 10) + '.' + d.slice(5, 7) + '.' + d.slice(0, 4) : ''; }
@@ -502,8 +503,7 @@ var LG = (function () {
   function nav(me) {
     if (me.role === 'driver') return [['#/', 'Мои рейсы']];
     var n = [];
-    if (me.role === 'admin' || me.role === 'logist') n.push(['#/log', 'Логистика']);
-    if (me.role === 'picker') n.push(['#/log', 'Доставка']);
+    if (me.role === 'admin' || me.role === 'logist' || me.role === 'picker') n.push(['#/log', 'Логистика']);
     if (me.role === 'admin' || me.role === 'manager') n.push(['#/debts', 'Долги']);
     return n;
   }
@@ -512,7 +512,7 @@ var LG = (function () {
     if (r === 'driver') { L.board = null; viewMy(); return true; }
     L.my = null;
     if (h === '/debts' && (r === 'admin' || r === 'manager')) { viewDebts(); return true; }
-    if (!isLog() && !(r === 'picker' && h === '/log')) return false;
+    if (!isLog()) return false;
     if (h === '/' && r === 'logist') h = '/log';
     if (h === '/log') { viewDay(); return true; }
     if (!isLog()) return false;

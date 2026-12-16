@@ -67,7 +67,7 @@ test('маршрут: порядок объезда без петель, рас�
 test('админ добавляет логиста; логист — водителей, машины, ставки и склад', async () => {
   assert.equal((await call(admin, 'POST', '/staff', { role: 'logist', name: 'Логист Олег', phone: PH.logist })).statusCode, 201);
   logist = await loginAs(app, db, PH.logist);
-  assert.equal((await call(picker, 'POST', '/log/drivers', { name: 'Никто', phone: '+79990000099' })).statusCode, 403);
+  assert.equal((await call(phil, 'POST', '/log/drivers', { name: 'Никто', phone: '+79990000099' })).statusCode, 403);
   const d = await call(logist, 'POST', '/log/drivers', { name: 'Водитель Иван', phone: PH.driver });
   assert.equal(d.statusCode, 201, d.body);
   await call(logist, 'POST', '/log/drivers', { name: 'Водитель Пётр', phone: PH.driver2 });
@@ -110,11 +110,11 @@ test('день: заявки ждут доставки; распределени
     assert.ok(t.kmPlan > 0);
     assert.match(t.routeUrl, /^https:\/\/yandex\.ru\/maps\/\?rtext=55\.750000,37\.450000~/);
   }
-  // Кладовщик видит рейсы дня, но не очередь и не управление.
+  // Кладовщик ведёт логистику наравне с логистом.
   const pb = (await call(picker, 'GET', `/log/board?day=${DAY}`)).json();
   assert.equal(pb.trips.length, 2);
-  assert.deepEqual(pb.pending, []);
-  assert.equal((await call(picker, 'POST', '/log/plan', { day: DAY, requestIds: req, vehicleIds: vehicles })).statusCode, 403);
+  assert.equal((await call(picker, 'POST', '/log/plan', { day: DAY, requestIds: req, vehicleIds: vehicles })).statusCode, 409);
+  assert.equal((await call(picker, 'GET', '/log/dashboard')).statusCode, 200);
 });
 
 test('водитель: свои рейсы, погрузка, выезд, фото доставки уходят в переписку, оплата за рейс и км', async () => {
@@ -226,4 +226,17 @@ test('долги заказчиков из отгрузок МойСклад: л
   assert.equal((await call(admin, 'GET', '/debts/cp-1')).json().length, 2);
   assert.equal((await call(logist, 'GET', '/debts')).statusCode, 403);
   assert.equal((await call(ann, 'GET', '/debts')).statusCode, 403);
+});
+
+test('админ меняет роль сотрудника: логист становится кладовщиком', async () => {
+  const id = (await db.query<{ id: number }>(`SELECT id FROM users WHERE phone = $1`, [PH.logist])).rows[0]!.id;
+  const me = (await db.query<{ id: number }>(`SELECT id FROM users WHERE phone = $1`, [PH.admin])).rows[0]!.id;
+  assert.equal((await call(logist, 'PATCH', `/staff/${id}`, { role: 'picker' })).statusCode, 403);
+  assert.equal((await call(admin, 'PATCH', `/staff/${me}`, { role: 'picker' })).json().error, 'own_role');
+  assert.equal((await call(admin, 'PATCH', '/staff/1', { role: 'picker' })).json().error, 'has_clients'); // у Филиппа есть клиент
+  assert.equal((await call(admin, 'PATCH', `/staff/${id}`, { role: 'picker' })).statusCode, 200);
+  assert.equal((await call(logist, 'GET', '/me')).statusCode, 401); // старый вход закрыт
+  const again = await loginAs(app, db, PH.logist);
+  assert.equal((await call(again, 'GET', '/me')).json().role, 'picker');
+  assert.equal((await call(again, 'GET', `/log/board?day=${DAY}`)).statusCode, 200);
 });

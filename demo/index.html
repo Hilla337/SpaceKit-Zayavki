@@ -293,7 +293,7 @@ var SKMatch = (() => {
   var __toCommonJS = (mod) => __copyProps(__defProp({}, "__esModule", { value: true }), mod);
   var __publicField = (obj, key2, value) => __defNormalProp(obj, typeof key2 !== "symbol" ? key2 + "" : key2, value);
 
-  // src/matcher.ts
+  // server/src/matcher.ts
   var matcher_exports = {};
   __export(matcher_exports, {
     CatalogIndex: () => CatalogIndex,
@@ -1447,11 +1447,11 @@ function resetCode(userId, name) {
 }
 function staffAdd() {
   var bg = document.createElement('div'); bg.className = 'modal-bg';
-  bg.innerHTML = '<div class="modal"><h1 style="font-size:19px;margin:0 0 10px">Новый менеджер</h1>' +
+  bg.innerHTML = '<div class="modal"><h1 style="font-size:19px;margin:0 0 10px">Новый сотрудник</h1>' +
     '<div class="f"><label>Роль</label><select id="saRole"><option value="manager">Менеджер</option><option value="admin">Админ</option><option value="picker">Кладовщик</option><option value="logist">Логист</option><option value="driver">Водитель</option></select></div>' +
     '<div class="f"><label>Имя и фамилия</label><input id="saName" autocomplete="off"></div>' +
     '<div class="f"><label>Телефон</label><input id="saPhone" type="tel" placeholder="+7 999 123-45-67"></div>' +
-    '<p class="xs">Пароль менеджер задаст сам: после добавления нажмите «Код для пароля» и отправьте ему код</p>' +
+    '<p class="xs">Пароль сотрудник задаст сам: после добавления нажмите «Код для пароля» и отправьте ему код</p>' +
     '<div class="btns" style="justify-content:flex-end"><button class="btn" id="saNo">Отмена</button><button class="btn pri" id="saYes">Добавить</button></div></div>';
   document.body.appendChild(bg); $('saName').focus();
   bg.addEventListener('click', function (e) {
@@ -1459,7 +1459,7 @@ function staffAdd() {
     if (e.target.id !== 'saYes') return;
     var b = { role: $('saRole').value, name: $('saName').value.trim(), phone: $('saPhone').value.trim() };
     if (!b.name || !b.phone) return toast('Заполните имя и телефон', true);
-    api('POST', '/staff', b).then(function () { bg.remove(); toast('Менеджер добавлен'); viewCompanies(); }).catch(fail);
+    api('POST', '/staff', b).then(function () { bg.remove(); toast('Сотрудник добавлен'); viewCompanies(); }).catch(fail);
   });
 }
 // Клиенты менеджера: выбрать менеджера и вставить его клиентов по одному в строке.
@@ -2521,11 +2521,12 @@ function renderCompanies() {
       (acts.length ? '<div class="btns" style="margin-top:8px;align-items:center">' + acts.join('') + '</div>' : '') + '<div id="people' + c.id + '"></div></div>';
   }).join('') : '<div class="empty">Здесь пусто</div>';
   if (me.role === 'admin' && S.staff) {
-    h += '</div><h2>Менеджеры</h2><div class="card">' + S.staff.map(function (u) {
+    h += '</div><h2>Сотрудники</h2><div class="card">' + S.staff.map(function (u) {
       return '<div class="row" style="padding:5px 0;flex-wrap:wrap"><span class="sp">' + esc(u.name) + ' <span class="xs">' + esc(ROLE[u.role] || u.role) + ' · ' + (u.phone ? esc(u.phone) : '<span class="tag warn">нет телефона</span>') + (u.phone && !u.hasPassword ? ' · <span class="tag warn">пароль не задан</span>' : '') + '</span></span>' +
+        (u.id !== me.id ? '<select class="inp" style="width:auto;padding:5px 8px" data-act="staffRole" data-id="' + u.id + '" data-name="' + esc(u.name) + '">' + ['manager', 'picker', 'logist', 'driver', 'admin'].map(function (k) { return '<option value="' + k + '"' + (k === u.role ? ' selected' : '') + '>' + esc(ROLE[k] || k) + '</option>'; }).join('') + '</select>' : '') +
         (u.id !== me.id ? '<button class="btn sm" data-act="staffPhone" data-id="' + u.id + '" data-name="' + esc(u.name) + '">' + ic('phone') + (u.phone ? 'Телефон' : 'Задать телефон') + '</button>' : '') +
         (u.phone && u.id !== me.id ? '<button class="btn sm" data-act="resetCode" data-id="' + u.id + '" data-name="' + esc(u.name) + '">' + ic('key') + 'Код для пароля</button>' : '') + '</div>';
-    }).join('') + '<div class="btns"><button class="btn sm pri" data-act="staffAdd">' + ic('plus') + 'Менеджер</button><button class="btn sm" data-act="hintsLoad">' + ic('list') + 'Клиенты менеджеров</button></div></div><div>';
+    }).join('') + '<div class="btns"><button class="btn sm pri" data-act="staffAdd">' + ic('plus') + 'Сотрудник</button><button class="btn sm" data-act="hintsLoad">' + ic('list') + 'Клиенты менеджеров</button></div></div><div>';
   }
   $('app').innerHTML = h + '</div></div>';
 }
@@ -2632,6 +2633,13 @@ document.addEventListener('change', function (ev) {
   }
   var act = el.getAttribute('data-act');
   if (act === 'vat') return api('PATCH', '/requests/' + S.req.id, { vatInvoice: el.checked }).then(reloadReq).catch(function (e) { el.checked = !el.checked; fail(e); });
+  if (act === 'staffRole') {
+    var nr = el.value, nm = el.getAttribute('data-name');
+    return ask(nm + ': роль «' + (ROLE[nr] || nr) + '»?', { text: 'Права сменятся сразу, человеку нужно будет войти заново', ok: 'Сменить роль' }).then(function (yes) {
+      if (!yes) return viewCompanies();
+      return api('PATCH', '/staff/' + el.getAttribute('data-id'), { role: nr }).then(function () { toast('Роль изменена'); viewCompanies(); }).catch(function (e) { fail(e); viewCompanies(); });
+    });
+  }
   if (act === 'reassign') { if (!el.value) return; return api('POST', '/companies/' + el.getAttribute('data-id') + '/reassign', { managerId: Number(el.value) }).then(function () { toast('Клиент передан менеджеру'); viewCompanies(); }).catch(fail); }
   if (act === 'coVat') return api('PATCH', '/companies/' + el.getAttribute('data-id'), { vatInvoice: el.checked }).then(function () { toast(el.checked ? 'Новые заявки клиента будут со счётом с НДС' : 'Счёт с НДС выключен'); }).catch(function (e) { el.checked = !el.checked; fail(e); });
 });

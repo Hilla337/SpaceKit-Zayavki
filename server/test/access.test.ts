@@ -38,6 +38,7 @@ test('заказчик заблокированной или неодобрен�
 test('сборщик видит только заявки на сборке и частично отгруженные', () => {
   assert.equal(canViewRequest(picker, req(companyOfA, 'assembly'), companyOfA), true);
   assert.equal(canViewRequest(picker, req(companyOfA, 'partial'), companyOfA), true);
+  assert.equal(canViewRequest(picker, req(companyOfA, 'shipped'), companyOfA), true);
   assert.equal(canViewRequest(picker, req(companyOfA, 'work'), companyOfA), false);
   assert.equal(canViewRequest(picker, req(companyOfA, 'confirm'), companyOfA), false);
 });

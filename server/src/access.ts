@@ -28,18 +28,18 @@ export function canViewCompany(actor: Actor, company: CompanyInfo): boolean {
   }
 }
 
-/** Кто видит заявку. Сборщик — только заявки на сборке и частично отгруженные. */
+/** Кто видит заявку. Кладовщик — заявки на сборке, частично отгруженные и отгруженные (для доставки). */
 export function canViewRequest(actor: Actor, request: RequestInfo, company: CompanyInfo): boolean {
   if (request.companyId !== company.id) return false;
   if (actor.role === 'picker') {
-    return isApproved(actor) && (request.status === 'assembly' || request.status === 'partial');
+    return isApproved(actor) && (request.status === 'assembly' || request.status === 'partial' || request.status === 'shipped');
   }
   return canViewCompany(actor, company);
 }
 
-/** Логистика: логист и админ — всё; кладовщик видит рейсы для погрузки; водитель — свои рейсы. */
+/** Логистика: админ, логист и кладовщик — всё (решение хозяина 17.12.2026: логистику ведёт кладовщик); водитель — свои рейсы. */
 export function isLogistics(actor: Actor): boolean {
-  return isApproved(actor) && (actor.role === 'admin' || actor.role === 'logist');
+  return isApproved(actor) && (actor.role === 'admin' || actor.role === 'logist' || actor.role === 'picker');
 }
 
 /** Менеджер может «взять» клиента, которого пока никто не ведёт. */
