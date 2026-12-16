@@ -2,7 +2,8 @@ import { buildApp } from './app.js';
 import { ensureBootstrapAdmin } from './bootstrap.js';
 import { config } from './config.js';
 import { createPgDb } from './db.js';
-import { MoySklad, MsReader, MsWriter, syncCatalog, syncStock, type MsProduct, type MsStockRow } from './moysklad.js';
+import { MoySklad, MsReader, MsWriter, syncCatalog, syncDemands, syncStock, type MsCounterparty, type MsDemandRow, type MsProduct, type MsStockRow } from './moysklad.js';
+import { nominatimGeocoder } from './routing.js';
 import { webhookSecret } from './ms-webhook.js';
 import { startPushWorker, vapidKeys, WebPushSender } from './push.js';
 import { ConsoleSmsSender, startSmsWorker } from './sms.js';
@@ -16,14 +17,14 @@ const ms = config.msWrite
   ? new MsWriter(new MoySklad(process.env.MS_TOKEN ?? ''), { organizationId: config.msOrganizationId, storeId: config.msStoreId, orderState: config.msOrderState })
   : undefined;
 const msEvents = process.env.MS_TOKEN && config.msWebhooks ? new MsReader(new MoySklad(process.env.MS_TOKEN)) : undefined;
-const app = buildApp({ db, pepper: config.authPepper, logger: true, trustProxy: config.trustProxyHops, ms, msDemands: config.msDemands, msEvents });
+const app = buildApp({ db, pepper: config.authPepper, logger: true, trustProxy: config.trustProxyHops, ms, msDemands: config.msDemands, msEvents, geocode: nominatimGeocoder() });
 app.log.info(ms ? 'МойСклад: запись включена' : 'МойСклад: запись выключена (MS_WRITE не равен 1)');
 
 // Связь с МойСклад: итог последней загрузки каталога и остатков. Без токена и личных данных,
 // только время, количество и текст ошибки МойСклад (сценарий обновления стенда печатает это в журнал).
 type MsRun = { ok: boolean; at: string; count?: number; error?: string } | null;
-const msStatus: { token: boolean; write: boolean; webhooks: boolean; catalog: MsRun; stock: MsRun } = {
-  token: Boolean(process.env.MS_TOKEN), write: Boolean(ms), webhooks: Boolean(msEvents), catalog: null, stock: null,
+const msStatus: { token: boolean; write: boolean; webhooks: boolean; catalog: MsRun; stock: MsRun; demands: MsRun } = {
+  token: Boolean(process.env.MS_TOKEN), write: Boolean(ms), webhooks: Boolean(msEvents), catalog: null, stock: null, demands: null,
 };
 const msErr = (err: unknown) => (err instanceof Error ? err.message : String(err)).slice(0, 300);
 app.get('/health/ms', async () => msStatus);
@@ -68,6 +69,22 @@ if (config.msSyncHours > 0 && process.env.MS_TOKEN) {
     } catch (err) {
       msStatus.stock = { ok: false, at: new Date().toISOString(), error: msErr(err) };
       app.log.error({ err }, 'не удалось обновить остатки из МойСклад');
+    }
+    await demands();
+  };
+  // Отгрузки и оплаты за полгода: архив накладных и долги заказчиков (вместе с остатками, раз в MS_STOCK_MINUTES).
+  const demands = async () => {
+    try {
+      const since = new Date(Date.now() - 183 * 86400_000);
+      const m = since.toISOString().slice(0, 10);
+      const rows = await reader.all<MsDemandRow>('/entity/demand', `&filter=moment>=${encodeURIComponent(m + ' 00:00:00')}`);
+      const cps = await reader.all<MsCounterparty>('/entity/counterparty');
+      const names = new Map(cps.map((c) => [c.id, c.name]));
+      const r = await db.tx((q) => syncDemands(q, rows, names, since));
+      msStatus.demands = { ok: true, at: new Date().toISOString(), count: r.upserted };
+    } catch (err) {
+      msStatus.demands = { ok: false, at: new Date().toISOString(), error: msErr(err) };
+      app.log.error({ err }, 'не удалось загрузить отгрузки из МойСклад');
     }
   };
   setTimeout(syncAll, 5_000).unref();

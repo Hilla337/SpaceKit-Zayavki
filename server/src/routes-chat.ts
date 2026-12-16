@@ -96,6 +96,16 @@ export function registerChatRoutes(app: FastifyInstance, deps: Deps, clock: () =
     return r && canChat(u, r) ? r : null;
   }
 
+  async function driverRequest(u: AuthedUser, rawId: string): Promise<RequestRow | null> {
+    const id = parseId(rawId);
+    if (!id || u.role !== 'driver' || u.status !== 'approved') return null;
+    const ok = await db.query(
+      `SELECT 1 FROM trip_stops s JOIN trips t ON t.id = s.trip_id WHERE s.request_id = $1 AND t.driver_id = $2 AND t.status IN ('plan', 'route')`,
+      [id, u.id],
+    );
+    return ok.rows[0] ? ((await loadRequest(db, id)) ?? null) : null;
+  }
+
   // ---- переписка: список. Открытие переписки отмечает её прочитанной. ----
   app.get<{ Params: { id: string }; Querystring: { after?: string } }>('/requests/:id/messages', { preHandler: app.authenticate }, async (req, reply) => {
     const u = req.user!;
@@ -254,7 +264,8 @@ export function registerChatRoutes(app: FastifyInstance, deps: Deps, clock: () =
       { preHandler: app.authenticate, bodyLimit: MAX_ATTACHMENT },
       async (req, reply) => {
         const u = req.user!;
-        const r = await chatRequest(u, req.params.id);
+        // Водитель загружает фото и видео доставки по заявкам своего рейса (переписку он не читает).
+        const r = (await chatRequest(u, req.params.id)) ?? (await driverRequest(u, req.params.id));
         if (!r) return reply.code(404).send({ error: 'not_found' });
         const data = req.body;
         if (!Buffer.isBuffer(data) || data.length === 0) return reply.code(400).send({ error: 'empty' });
@@ -302,7 +313,7 @@ export function registerChatRoutes(app: FastifyInstance, deps: Deps, clock: () =
     const a = (await db.query<{ request_id: number; mime: string; name: string; size: number }>('SELECT request_id, mime, name, octet_length(data) AS size FROM attachments WHERE id = $1', [aid])).rows[0];
     if (!a) return reply.code(404).send({ error: 'not_found' });
     const r = await loadRequest(db, a.request_id);
-    if (!r || !canChat(u, r)) return reply.code(404).send({ error: 'not_found' });
+    if (!r || !(canChat(u, r) || (await driverRequest(u, String(a.request_id))))) return reply.code(404).send({ error: 'not_found' });
     const size = Number(a.size);
     // Range: bytes=a-b — выдаём кусок (большие файлы через API-шлюз Яндекса скачиваются частями).
     const m = /^bytes=(\d+)-(\d*)$/.exec(String(req.headers.range ?? ''));

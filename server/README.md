@@ -134,6 +134,20 @@ MS_TOKEN=... npm run cli:dev -- ms:sync-catalog     # товары и «Цена
 
 Из облака Claude Node-у нужен `NODE_USE_ENV_PROXY=1`, чтобы ходить через прокси окружения.
 
+## Логистика
+
+Роли `logist` (логист) и `driver` (водитель); `picker` — кладовщик. Логиста добавляет админ (`POST /staff`, роль «Логист»), водителей — логист во вкладке «Машины и водители».
+
+- `GET/PUT /log/settings` — адрес и точка склада, ставки «за рейс» и «за км».
+- `GET/POST/PATCH /log/vehicles`, `GET/POST/PATCH /log/drivers`.
+- `GET /log/board?day=` — рейсы дня и заявки, которые ждут доставки; `POST /log/plan` — распределить заявки по машинам (по направлениям от склада, порядок объезда: ближайший сосед + 2-opt).
+- `POST/PATCH/DELETE /log/trips/:id`, точки: `POST /log/trips/:id/stops`, `DELETE /log/stops/:id`, `POST /log/stops/:id/move`, `POST /log/trips/:id/optimize`, `PUT /log/objects/:id/geo` (ссылка Яндекс/Google Карт или «широта, долгота»), `PUT /log/requests/:id/delivery` (самовывоз).
+- Кладовщик: `POST /log/trips/:id/loaded`. Водитель: `GET /log/my`, `POST /log/trips/:id/start`, `POST /log/stops/:id/arrived`, `POST /log/stops/:id/done` (фото обязательно для «доставлено»; файлы загружаются как вложения заявки), `POST /log/trips/:id/finish`.
+- `GET /log/archive`, `GET /log/finance`, `GET /log/dashboard`, `GET /log/export.csv?kind=deliveries|salary|trips|debts`.
+- Долги: `GET /debts`, `GET /debts/:counterpartyId` (админ и менеджер своих клиентов) — по отгрузкам МойСклад (`ms_demands`), загружаются вместе с остатками.
+
+Адрес → точка: бесплатный Nominatim (OpenStreetMap), не чаще раза в секунду, в запрос уходит только адрес объекта; найденная точка сохраняется в `objects.lat/lon`.
+
 ## Что ещё не сделано
 
 2. SMS (платные) не подключены; уведомления в приложении.

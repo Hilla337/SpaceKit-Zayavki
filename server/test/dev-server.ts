@@ -3,7 +3,7 @@
  * поддельный МойСклад (заказы и отгрузки только печатаются). У всех тестовых людей пароль 123456.
  *   npm run dev:memory     → http://localhost:8080
  * Телефоны: менеджер Филипп +79990000001, Татьяна +79990000002, сборщик +79990000008, админ +79990000009,
- * заказчик «Профит Рум» +79991110001. Новый номер — кнопка «Регистрация».
+ * заказчик «Профит Рум» +79991110001, логист +79990000020, водитель +79990000021. Новый номер — кнопка «Регистрация».
  */
 import { buildApp } from '../src/app.js';
 import { hashPassword } from '../src/auth.js';
@@ -19,7 +19,9 @@ const ms: MsGateway = {
   async createOrder(o) { console.log('[МойСклад] заказ', o.key, o.positions.length, 'поз.'); return { id: `ord-${o.key}`, name: `0${++n}` }; },
   async createDemand(d) { console.log('[МойСклад] отгрузка', d.key, d.positions.length, 'поз.'); return { id: `dem-${d.key}`, name: `0${++n}` }; },
 };
-const app = buildApp({ db, pepper: 'dev', trustProxy: 0, ms, logger: false });
+// Адрес → точка без внешнего сервиса: детерминированно вокруг Москвы.
+const geocode = async (a: string) => { let h = 0; for (const ch of a) h = (h * 31 + ch.charCodeAt(0)) >>> 0; return { lat: 55.6 + (h % 300) / 1000, lon: 37.4 + ((h >> 9) % 400) / 1000 }; };
+const app = buildApp({ db, pepper: 'dev', trustProxy: 0, ms, logger: false, geocode });
 
 await db.query(`UPDATE users SET phone = '+79990000001' WHERE name = 'Филипп Инилеев'`);
 await db.query(`UPDATE users SET phone = '+79990000002' WHERE name = 'Татьяна Чех'`);
@@ -36,6 +38,25 @@ await db.query(`INSERT INTO catalog (ms_id, store, store_code, name, price) VALU
 const c = (await db.query<{ id: number }>(`INSERT INTO companies (name, status, manager_id, ms_counterparty_id) VALUES ('Профит Рум', 'approved', 1, '00000000-0000-4000-8000-0000000000aa') RETURNING id`)).rows[0]!.id;
 await db.query(`INSERT INTO users (phone, name, role, status, company_id) VALUES ('+79991110001', 'Эрнест', 'customer', 'approved', $1)`, [c]);
 await db.query(`INSERT INTO companies (name, status) VALUES ('Новый клиент без менеджера', 'pending')`);
+
+// Логистика: логист, водители, машины, склад, заявки на сборке с адресами, отгрузки МойСклад для долгов.
+await db.query(`INSERT INTO users (phone, name, role, status) VALUES ('+79990000020', 'Логист Олег', 'logist', 'approved'), ('+79990000021', 'Водитель Иван', 'driver', 'approved'), ('+79990000022', 'Водитель Пётр', 'driver', 'approved')`);
+await db.query(`INSERT INTO vehicles (plate, model, driver_id) SELECT 'А123ВС 77', 'Газель Next', id FROM users WHERE phone = '+79990000021'`);
+await db.query(`INSERT INTO vehicles (plate, model, driver_id) SELECT 'М456ОР 50', 'Валдай', id FROM users WHERE phone = '+79990000022'`);
+await db.query(`INSERT INTO vehicles (plate, model, kind) VALUES ('Е789КХ 199', 'Наёмная Газель', 'hired')`);
+await db.query(`INSERT INTO app_settings (key, value) VALUES ('log.rate_trip', '1500'), ('log.rate_km', '20'), ('log.wh_address', 'Москва, Складская 1'), ('log.wh_lat', '55.70'), ('log.wh_lon', '37.45')`);
+const cust = (await db.query<{ id: number }>(`SELECT id FROM users WHERE phone = '+79991110001'`)).rows[0]!.id;
+const streets = ['Профсоюзная', 'Ленинградский проспект', 'Варшавское шоссе', 'Мичуринский проспект', 'Алтуфьевское шоссе', 'Новорязанская'];
+for (let i = 0; i < streets.length; i++) {
+  const o = (await db.query<{ id: number }>(`INSERT INTO objects (company_id, jk, street, house, floor, apt, lift, resp_name, resp_phone, parking, pass) VALUES ($1, $2, $3, $4, '7', $5, 'грузовой', 'Артур', '+7 968 996-03-33', 'есть', $6) RETURNING id`,
+    [c, i % 2 ? 'Символ' : null, streets[i], String(10 + i), String(40 + i), i % 3 ? 'нужен' : 'не нужен'])).rows[0]!.id;
+  const r = (await db.query<{ id: number }>(`INSERT INTO requests (company_id, created_by, status, object_id) VALUES ($1, $2, 'assembly', $3) RETURNING id`, [c, cust, o])).rows[0]!.id;
+  await db.query(`INSERT INTO request_items (request_id, name, qty, unit, match_state, sku_id, price) SELECT $1, name, 3, 'шт', 'found', id, price FROM catalog WHERE ms_id = $2`, [r, `p${(i % 8) + 1}`]);
+}
+await db.query(`INSERT INTO ms_demands (ms_id, name, moment, counterparty_id, counterparty_name, sum, payed) VALUES
+  ('d1', '00101', now() - interval '16 days', '00000000-0000-4000-8000-0000000000aa', 'Профит Рум', 409949, 66044),
+  ('d2', '00102', now() - interval '3 days', '00000000-0000-4000-8000-0000000000bb', 'Плаза', 8800, 0),
+  ('d3', '00103', now() - interval '20 days', '00000000-0000-4000-8000-0000000000cc', 'Сити Строй', 12000, 12000)`);
 
 await db.query('UPDATE users SET password_hash = $1 WHERE phone IS NOT NULL', [await hashPassword('123456')]);
 

@@ -192,7 +192,8 @@ export function registerAuthRoutes(app: FastifyInstance, deps: Deps, clock: () =
         [id],
       )
     ).rows[0];
-    const allowed = me.status === 'approved' && (me.role === 'admin' || (me.role === 'manager' && t?.role === 'customer' && t.manager_id === me.id));
+    // Логист выдаёт коды своим водителям.
+    const allowed = me.status === 'approved' && (me.role === 'admin' || (me.role === 'manager' && t?.role === 'customer' && t.manager_id === me.id) || (me.role === 'logist' && t?.role === 'driver'));
     if (!t || !allowed) return bad(reply, 404, 'not_found');
     if (!t.phone) return bad(reply, 422, 'no_phone');
     const code = generateCode();

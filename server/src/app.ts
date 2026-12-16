@@ -6,6 +6,8 @@ import { registerAuthRoutes } from './routes-auth.js';
 import { registerChatRoutes } from './routes-chat.js';
 import { registerCompanyRoutes } from './routes-companies.js';
 import { registerOcrRoutes } from './routes-ocr.js';
+import { registerLogisticsRoutes } from './routes-logistics.js';
+import type { Geocoder } from './routing.js';
 import { registerRequestRoutes } from './routes-requests.js';
 import { registerShipRoutes } from './routes-ship.js';
 import type { MsEvents, MsGateway } from './moysklad.js';
@@ -32,6 +34,8 @@ export interface Deps {
   msDemands?: boolean;
   /** Чтение МойСклад для вебхуков (обратная связь: отгрузки и статусы заказов). */
   msEvents?: MsEvents;
+  /** Координаты по адресу объекта для маршрутов (на сервере — OpenStreetMap, в тестах — подстановка). */
+  geocode?: Geocoder;
 }
 
 declare module 'fastify' {
@@ -78,6 +82,7 @@ export function buildApp(deps: Deps): FastifyInstance {
     '/app.js': ['app.js', 'text/javascript; charset=utf-8'],
     '/app.css': ['app.css', 'text/css; charset=utf-8'],
     '/sheet.js': ['sheet.js', 'text/javascript; charset=utf-8'],
+    '/logistics.js': ['logistics.js', 'text/javascript; charset=utf-8'],
     '/logo.png': ['logo.png', 'image/png'],
     '/icon-192.png': ['icon-192.png', 'image/png'],
     '/icon-512.png': ['icon-512.png', 'image/png'],
@@ -128,6 +133,7 @@ export function buildApp(deps: Deps): FastifyInstance {
   registerShipRoutes(app, deps);
   registerChatRoutes(app, deps, clock);
   registerOcrRoutes(app);
+  registerLogisticsRoutes(app, deps);
 
   return app;
 }

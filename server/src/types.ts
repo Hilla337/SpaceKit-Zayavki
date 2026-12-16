@@ -1,4 +1,4 @@
-export type Role = 'customer' | 'manager' | 'picker' | 'admin';
+export type Role = 'customer' | 'manager' | 'picker' | 'admin' | 'driver' | 'logist';
 export type AccountStatus = 'pending' | 'approved' | 'blocked';
 export type RequestStatus =
   | 'new'

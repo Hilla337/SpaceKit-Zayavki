@@ -139,7 +139,7 @@ function resetCode(userId, name) {
 function staffAdd() {
   var bg = document.createElement('div'); bg.className = 'modal-bg';
   bg.innerHTML = '<div class="modal"><h1 style="font-size:19px;margin:0 0 10px">Новый менеджер</h1>' +
-    '<div class="f"><label>Роль</label><select id="saRole"><option value="manager">Менеджер</option><option value="admin">Админ</option><option value="picker">Сборщик</option></select></div>' +
+    '<div class="f"><label>Роль</label><select id="saRole"><option value="manager">Менеджер</option><option value="admin">Админ</option><option value="picker">Кладовщик</option><option value="logist">Логист</option><option value="driver">Водитель</option></select></div>' +
     '<div class="f"><label>Имя и фамилия</label><input id="saName" autocomplete="off"></div>' +
     '<div class="f"><label>Телефон</label><input id="saPhone" type="tel" placeholder="+7 999 123-45-67"></div>' +
     '<p class="xs">Пароль менеджер задаст сам: после добавления нажмите «Код для пароля» и отправьте ему код</p>' +
@@ -298,6 +298,7 @@ function route() {
   var h = location.hash.replace(/^#/, '') || '/';
   var m;
   if (S.me.status !== 'approved') return viewPending();
+  if (window.LG && LG.route(h)) return;
   if ((m = h.match(/^\/r\/(\d+)$/))) return viewRequest(Number(m[1]));
   if (h === '/new' && S.me.role === 'customer') return viewNew();
   if (h === '/companies' && isStaff()) return viewCompanies();
@@ -316,10 +317,12 @@ function renderTop() {
   var me = S.me, h = me ? '<div class="logo" data-go="#/"><img src="/logo.png" alt="spacekit"></div>' : '';
   if (me && me.status === 'approved') {
     var cur = location.hash || '#/';
-    var nav = [['#/', 'Заявки']];
+    if (me.role === 'logist' && cur === '#/') cur = '#/log';
+    var nav = me.role === 'driver' || me.role === 'logist' ? [] : [['#/', me.role === 'picker' ? 'Сборка' : 'Заявки']];
     if (me.role === 'customer') nav.push(['#/new', 'Новая заявка']);
     if (isStaff()) nav.push(['#/companies', 'Клиенты']);
-    h += '<div class="nav">' + nav.map(function (n) { return '<button data-go="' + n[0] + '" class="' + (cur === n[0] ? 'on' : '') + '">' + n[1] + '</button>'; }).join('') + '</div>';
+    if (window.LG) nav = nav.concat(LG.nav(me));
+    h += '<div class="nav">' + nav.map(function (n) { return '<button data-go="' + n[0] + '" class="' + (cur === n[0] || (n[0] !== '#/' && cur.indexOf(n[0] + '/') === 0) ? 'on' : '') + '">' + n[1] + '</button>'; }).join('') + '</div>';
   }
   if (me) {
     var unread = S.notes.filter(function (n) { return !n.read; }).length;

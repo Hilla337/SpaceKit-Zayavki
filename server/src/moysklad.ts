@@ -351,3 +351,35 @@ export class MsReader implements MsEvents {
     return { created, existing: want.length - created };
   }
 }
+
+/** Отгрузка МойСклад для архива накладных и долгов (суммы в копейках, как отдаёт МойСклад). */
+export interface MsDemandRow {
+  id: string;
+  name: string;
+  moment: string;
+  applicable?: boolean;
+  sum?: number;
+  payedSum?: number;
+  agent?: { meta: { href: string } };
+}
+
+const msMoment = (m: string): string => `${m.replace(' ', 'T').replace(/\.\d+$/, '')}+03:00`; // время МойСклад — московское
+
+/** Отгрузки (только проведённые) с суммой и оплатой → ms_demands. Удалённые за период — убираются. */
+export async function syncDemands(q: Queryable, rows: MsDemandRow[], names: Map<string, string>, since: Date): Promise<{ upserted: number }> {
+  const live: string[] = [];
+  for (const d of rows) {
+    if (d.applicable === false) continue;
+    const cp = d.agent?.meta.href.split('/').pop() ?? null;
+    live.push(d.id);
+    await q.query(
+      `INSERT INTO ms_demands (ms_id, name, moment, counterparty_id, counterparty_name, sum, payed, updated_at)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, now())
+       ON CONFLICT (ms_id) DO UPDATE SET name = EXCLUDED.name, moment = EXCLUDED.moment, counterparty_id = EXCLUDED.counterparty_id,
+         counterparty_name = EXCLUDED.counterparty_name, sum = EXCLUDED.sum, payed = EXCLUDED.payed, updated_at = now()`,
+      [d.id, d.name, msMoment(d.moment), cp, cp ? names.get(cp) ?? null : null, (d.sum ?? 0) / 100, (d.payedSum ?? 0) / 100],
+    );
+  }
+  await q.query('DELETE FROM ms_demands WHERE moment >= $1 AND NOT (ms_id = ANY($2::text[]))', [since.toISOString(), live]);
+  return { upserted: live.length };
+}

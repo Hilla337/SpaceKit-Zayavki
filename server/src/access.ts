@@ -17,6 +17,7 @@ export function canViewCompany(actor: Actor, company: CompanyInfo): boolean {
   if (!isApproved(actor)) return false;
   switch (actor.role) {
     case 'admin':
+    case 'logist':
       return true;
     case 'manager':
       return company.managerId === actor.id || company.managerId === null;
@@ -34,6 +35,11 @@ export function canViewRequest(actor: Actor, request: RequestInfo, company: Comp
     return isApproved(actor) && (request.status === 'assembly' || request.status === 'partial');
   }
   return canViewCompany(actor, company);
+}
+
+/** Логистика: логист и админ — всё; кладовщик видит рейсы для погрузки; водитель — свои рейсы. */
+export function isLogistics(actor: Actor): boolean {
+  return isApproved(actor) && (actor.role === 'admin' || actor.role === 'logist');
 }
 
 /** Менеджер может «взять» клиента, которого пока никто не ведёт. */

@@ -198,7 +198,7 @@ export function registerCompanyRoutes(app: FastifyInstance, deps: Deps, _clock: 
   });
 
   // Добавить сотрудника (менеджера, сборщика, админа). Только админ. Пароль сотрудник задаст по коду сброса.
-  app.post<{ Body: { role: 'manager' | 'picker' | 'admin'; name: string; phone: string } }>(
+  app.post<{ Body: { role: 'manager' | 'picker' | 'admin' | 'driver' | 'logist'; name: string; phone: string } }>(
     '/staff',
     {
       preHandler: app.authenticate,
@@ -207,7 +207,7 @@ export function registerCompanyRoutes(app: FastifyInstance, deps: Deps, _clock: 
           type: 'object',
           required: ['role', 'name', 'phone'],
           additionalProperties: false,
-          properties: { role: { type: 'string', enum: ['manager', 'picker', 'admin'] }, name: { type: 'string', minLength: 1, maxLength: 120 }, phone: { type: 'string', maxLength: 40 } },
+          properties: { role: { type: 'string', enum: ['manager', 'picker', 'admin', 'driver', 'logist'] }, name: { type: 'string', minLength: 1, maxLength: 120 }, phone: { type: 'string', maxLength: 40 } },
         },
       },
     },

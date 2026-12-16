@@ -313,6 +313,9 @@ export function registerRequestRoutes(app: FastifyInstance, deps: Deps): void {
       case 'admin':
         scope = 'true';
         break;
+      case 'logist':
+        scope = `r.status IN ('assembly', 'partial', 'shipped')`;
+        break;
       default:
         return reply.code(403).send({ error: 'forbidden' });
     }
