@@ -47,3 +47,16 @@ test('транслит, опечатки и ссылки магазинов', ()
   assert.equal(top('гипсакартон 12,5'), names[3]);
   assert.equal(confident(ix.suggest('ротбант 30')), false); // по опечатке сам не подбирает
 });
+
+test('поиск: автоматы по характеристике и току, слова через точку, приблизительное начало слова', () => {
+  const names = ['Автоматический выключатель ABB SH201 B10 1P 6кА', 'Автоматический выключатель ABB SH201 C10 1P', 'Автоматический выключатель ABB SH201 B16',
+    'Выключатель автоматический IEK ВА47-29 С16 1P', 'Крюк для вязки арматуры Stayer автоматический', 'Выключатель одноклавишный Legrand Valena белый'];
+  const ix = new CatalogIndex(names.map((name, id) => ({ id, name, price: 1, stock: 1 })));
+  const first = (q: string) => names[ix.search(q, 5)[0]!];
+  assert.equal(first('Автомат.выключатель ABB SH201 10Авб'), names[0]);
+  assert.equal(first('sh201 c10'), names[1]);
+  assert.equal(first('автомат иек с16'), names[3]); // кириллическая «С16» = латинская C16
+  assert.equal(first('выключатель в10'), names[0]);
+  assert.ok(ix.search('автомат', 10).length >= 5);
+  assert.deepEqual(tokens('10А тип С').slice(0, 2), ['10', 'c10']);
+});

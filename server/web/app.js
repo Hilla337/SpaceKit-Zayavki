@@ -53,6 +53,7 @@ var ICONS = {
   key: '<circle cx="8" cy="15" r="4"/><path d="M11 12l9-9M17 6l3 3"/>',
   users: '<circle cx="9" cy="8" r="3.5"/><path d="M3 20a6 6 0 0 1 12 0M16 4.5a3.5 3.5 0 0 1 0 7M21 20a6 6 0 0 0-4-5.6"/>',
   list: '<path d="M9 6h11M9 12h11M9 18h11M4.5 6h.01M4.5 12h.01M4.5 18h.01"/>',
+  clock: '<circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/>',
   phone: '<path d="M5 4h4l2 5-2.5 1.5a11 11 0 0 0 5 5L15 13l5 2v4a2 2 0 0 1-2 2A16 16 0 0 1 3 6a2 2 0 0 1 2-2"/>',
 };
 function ic(name, cls) { return '<svg class="i' + (cls ? ' ' + cls : '') + '" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + ICONS[name] + '</svg>'; }
@@ -139,7 +140,7 @@ function resetCode(userId, name) {
 function staffAdd() {
   var bg = document.createElement('div'); bg.className = 'modal-bg';
   bg.innerHTML = '<div class="modal"><h1 style="font-size:19px;margin:0 0 10px">Новый сотрудник</h1>' +
-    '<div class="f"><label>Роль</label><select id="saRole"><option value="manager">Менеджер</option><option value="admin">Админ</option><option value="picker">Кладовщик</option><option value="logist">Логист</option><option value="driver">Водитель</option></select></div>' +
+    '<div class="f"><label>Должность</label><select id="saRole"><option value="manager">Менеджер</option><option value="admin">Админ</option><option value="picker">Кладовщик</option><option value="logist">Логист</option><option value="driver">Водитель</option></select></div>' +
     '<div class="f"><label>Имя и фамилия</label><input id="saName" autocomplete="off"></div>' +
     '<div class="f"><label>Телефон</label><input id="saPhone" type="tel" placeholder="+7 999 123-45-67"></div>' +
     '<p class="xs">Пароль сотрудник задаст сам: после добавления нажмите «Код для пароля» и отправьте ему код</p>' +
@@ -365,12 +366,12 @@ function viewLogin(step, info) {
       '<button class="btn pri full" data-act="doLogin">Войти</button>' +
       '<div class="btns" style="justify-content:space-between"><button class="btn sm" data-act="toRegister">Регистрация</button><button class="btn sm" data-act="toReset">Забыли пароль?</button></div>';
     // Демо-страница: вход за любую роль одной кнопкой.
-    if (window.SK_DEMO) h += '<div class="note" style="margin:14px 0 0"><b>Демо:</b> Войдите за любую роль, данные тестовые и живут только в этом браузере.<div class="btns" style="margin-top:10px">' + window.SK_DEMO.roles.map(function (r) { return '<button class="btn sm" data-act="demoLogin" data-phone="' + r[1] + '">' + esc(r[0]) + '</button>'; }).join('') + '</div></div>';
+    if (window.SK_DEMO) h += '<div class="note" style="margin:14px 0 0"><b>Демо:</b> Войдите за любую должность, данные тестовые и живут только в этом браузере.<div class="btns" style="margin-top:10px">' + window.SK_DEMO.roles.map(function (r) { return '<button class="btn sm" data-act="demoLogin" data-phone="' + r[1] + '">' + esc(r[0]) + '</button>'; }).join('') + '</div></div>';
   } else if (step === 'register') {
     h += '<h1 style="margin-top:0">Регистрация</h1><div class="note">После регистрации менеджер подтвердит вашу компанию, и можно будет создавать заявки</div>' + phoneField +
       '<div class="f"><label>Ваше имя <i>*</i></label><input id="pname" autocomplete="name"></div>' +
       '<div class="f"><label>Компания <i>*</i></label><input id="pcompany" autocomplete="organization"></div>' +
-      '<div class="f"><label>Ваша роль <i>*</i></label><select id="ppos">' + Object.keys(POSITIONS).map(function (k) { return '<option value="' + k + '">' + POSITIONS[k] + '</option>'; }).join('') + '</select></div>' +
+      '<div class="f"><label>Ваша должность <i>*</i></label><select id="ppos">' + Object.keys(POSITIONS).map(function (k) { return '<option value="' + k + '">' + POSITIONS[k] + '</option>'; }).join('') + '</select></div>' +
       '<div class="f"><label>Пароль <i>*</i> <span class="xs">не короче 6 символов</span></label><input id="pass" type="password" autocomplete="new-password"></div>' +
       '<div class="f"><label>Пароль ещё раз <i>*</i></label><input id="pass2" type="password" autocomplete="new-password"></div>' +
       '<button class="btn pri full" data-act="doRegister">Зарегистрироваться</button><div class="btns"><button class="btn sm" data-act="toLogin">' + ic('back') + 'У меня уже есть пароль</button></div>';
@@ -829,11 +830,12 @@ function chatEnabled() { return S.me && S.me.role !== 'picker' && S.req && $('ch
 function loadChat(first) {
   if (S.me.role === 'picker' || !S.req) return;
   var id = S.req.id;
-  if (first) { S.chat = []; S.chatSig = null; S.reply = null; S.edit = null; S.emojiOpen = false; S.lastSeen = 0; renderComposer(); }
+  if (first) { S.chat = []; S.chatSig = null; S.chatHtml = {}; S.chatKeys = {}; S.chatUnread = 0; S.reply = null; S.edit = null; S.emojiOpen = false; S.lastSeen = 0; renderComposer(); }
   api('GET', '/requests/' + id + '/messages').then(function (l) {
     if (!S.req || S.req.id !== id) return;
-    S.chat = l; renderChat();
-  }).catch(function () {}).then(function () { stopChat(); if (S.req && S.req.id === id) S.chatTimer = setTimeout(function () { loadChat(false); }, 4000); });
+    // Свои сообщения, которые ещё отправляются, не теряем при обновлении.
+    S.chat = l.concat(S.chat.filter(function (m) { return m.pending; })); renderChat();
+  }).catch(function () {}).then(function () { stopChat(); if (S.req && S.req.id === id) S.chatTimer = setTimeout(function () { loadChat(false); }, 3000); });
 }
 function stopChat() { clearTimeout(S.chatTimer); }
 
@@ -866,29 +868,75 @@ function msgHtml(m, prev, isNew) {
     else h += '<div class="file" data-dl="' + a.id + '" data-name="' + esc(a.name) + '"><div class="fi">' + ic('file') + '</div><div><div class="fn">' + esc(a.name) + '</div><div class="xs">' + fsize(a.size) + ' · скачать</div></div></div>';
   }
   if (m.text) h += '<span class="t">' + linkify(m.text) + '</span>';
-  h += '<span class="meta">' + (m.editedAt ? 'изм. ' : '') + hhmm(m.createdAt) + (m.mine ? (m.read ? '<span class="rd" title="Прочитано">' + ic('checks') + '</span>' : '<span class="ur" title="Отправлено">' + ic('check') + '</span>') : '') + '</span>';
+  h += '<span class="meta">' + (m.editedAt ? 'изм. ' : '') + hhmm(m.createdAt) + (m.pending ? '<span class="ur" title="Отправляется">' + ic('clock') + '</span>' : m.mine ? (m.read ? '<span class="rd" title="Прочитано">' + ic('checks') + '</span>' : '<span class="ur" title="Отправлено">' + ic('check') + '</span>') : '') + '</span>';
   if (m.reactions && m.reactions.length) h += '<div class="rx">' + m.reactions.map(function (r) { return '<button class="' + (r.mine ? 'mine' : '') + '" data-react="' + m.id + '" data-emoji="' + r.emoji + '">' + r.emoji + (r.count > 1 ? ' ' + r.count : '') + '</button>'; }).join('') + '</div>';
   return h + '</div>';
 }
 
+// Чат как в Telegram: перерисовываем только изменившиеся сообщения, новые плавно въезжают,
+// фото и видео не перезагружаются, прокрутка не прыгает; если читаешь старое — внизу кнопка «↓» со счётчиком.
+function msgKey(m) { return (S.chatKeys && S.chatKeys[m.id]) || 'm' + m.id; }
 function renderChat() {
   var box = $('chat'); if (!box) return;
   var sig = JSON.stringify(S.chat);
   if (sig === S.chatSig) return;
   S.chatSig = sig;
-  var nearBottom = box.scrollHeight - box.scrollTop - box.clientHeight < 80 || !S.lastSeen;
-  var lastDay = '', h = '', prev = null, seen = S.lastSeen || 0;
+  S.chatHtml = S.chatHtml || {};
+  var first = !box.querySelector('[data-k]');
+  if (!box.onscroll) box.onscroll = function () { if ($('chatDown')) chatDownBtn(); };
+  var nearBottom = box.scrollHeight - box.scrollTop - box.clientHeight < 120;
+  var items = [], lastDay = '', prev = null, seen = S.lastSeen || 0;
   S.chat.forEach(function (m) {
     var d = dayLabel(m.createdAt);
-    if (d !== lastDay) { h += '<div class="day">' + d + '</div>'; lastDay = d; prev = null; }
-    h += msgHtml(m, prev, seen && m.id > seen);
+    if (d !== lastDay) { items.push({ k: 'd' + d, h: '<div class="day">' + d + '</div>' }); lastDay = d; prev = null; }
+    items.push({ k: msgKey(m), h: msgHtml(m, prev, false) });
     prev = m;
   });
-  var mineNew = S.chat.some(function (m) { return m.id > seen && m.mine; });
-  box.innerHTML = h || '<div class="empty">Сообщений пока нет. Напишите менеджеру, ответ придёт сюда</div>';
-  if (S.chat.length) S.lastSeen = S.chat[S.chat.length - 1].id;
-  loadMedia(box);
-  if (nearBottom || mineNew) box.scrollTop = box.scrollHeight;
+  if (!items.length) { box.innerHTML = '<div class="empty">Сообщений пока нет. Напишите менеджеру, ответ придёт сюда</div>'; S.chatHtml = {}; return; }
+  var empty = box.querySelector('.empty'); if (empty) empty.remove();
+  var old = {};
+  Array.prototype.forEach.call(box.querySelectorAll('[data-k]'), function (el) { old[el.getAttribute('data-k')] = el; });
+  var after = null, added = 0;
+  items.forEach(function (it) {
+    var el = old[it.k];
+    if (!el || S.chatHtml[it.k] !== it.h) {
+      var tmp = document.createElement('div'); tmp.innerHTML = it.h;
+      var n = tmp.firstChild; n.setAttribute('data-k', it.k);
+      if (el) {
+        // То же фото или видео: берём уже загруженный файл, чтобы не мигало.
+        Array.prototype.forEach.call(n.querySelectorAll('[data-att]'), function (x) { var o = el.querySelector('[data-att="' + x.getAttribute('data-att') + '"]'); if (o && o.src) { x.src = o.src; x.classList.add('ok', 'still'); } });
+        n.classList.remove('new'); el.replaceWith(n);
+      } else if (!first) { n.classList.add('new'); added++; }
+      el = n; S.chatHtml[it.k] = it.h;
+      loadMedia(n);
+    }
+    delete old[it.k];
+    var want = after ? after.nextSibling : box.firstChild;
+    if (want !== el) box.insertBefore(el, want);
+    after = el;
+  });
+  Object.keys(old).forEach(function (k) { old[k].remove(); delete S.chatHtml[k]; });
+  var mineNew = S.chat.some(function (m) { return (m.pending || m.id > seen) && m.mine; });
+  var othersNew = S.chat.filter(function (m) { return typeof m.id === 'number' && m.id > seen && !m.mine; }).length;
+  var real = S.chat.filter(function (m) { return typeof m.id === 'number'; });
+  if (real.length) S.lastSeen = real[real.length - 1].id;
+  if (first) box.scrollTop = box.scrollHeight;
+  else if (nearBottom || mineNew) chatToBottom(true);
+  else if (othersNew && added) { S.chatUnread = (S.chatUnread || 0) + othersNew; chatDownBtn(); }
+}
+function chatToBottom(smooth) {
+  var box = $('chat'); if (!box) return;
+  if (smooth && box.scrollTo) box.scrollTo({ top: box.scrollHeight, behavior: 'smooth' }); else box.scrollTop = box.scrollHeight;
+  S.chatUnread = 0; chatDownBtn();
+}
+function chatDownBtn() {
+  var cb = $('chatbox'); if (!cb) return;
+  var b = $('chatDown'), box = $('chat');
+  var away = box && box.scrollHeight - box.scrollTop - box.clientHeight > 200;
+  if (!away) S.chatUnread = 0;
+  if (!b) { cb.insertAdjacentHTML('beforeend', '<button class="chat-down" id="chatDown" aria-label="К новым сообщениям"><svg class="i" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg><span></span></button>'); b = $('chatDown'); b.onclick = function () { chatToBottom(true); }; }
+  b.classList.toggle('on', !!away);
+  b.lastChild.textContent = S.chatUnread ? S.chatUnread : '';
 }
 
 // Вложения отдаются только с токеном, поэтому грузим их сами и показываем через blob-ссылку.
@@ -914,8 +962,12 @@ function blobUrl(id) {
 function loadMedia(box) {
   box.querySelectorAll('[data-att]').forEach(function (el) {
     var id = el.getAttribute('data-att');
+    if (el.src) return;
+    // Уже скачанный файл ставим сразу, без мигания.
+    if (S.blobs[id]) { el.src = S.blobs[id]; el.classList.add('ok', 'still'); return; }
     blobUrl(id).then(function (u) {
-      if (el.tagName === 'IMG') el.onload = function () { var b = $('chat'); if (b && b.scrollHeight - b.scrollTop - b.clientHeight < 400) b.scrollTop = b.scrollHeight; };
+      if (el.tagName === 'IMG') el.onload = function () { el.classList.add('ok'); var b = $('chat'); if (b && b.scrollHeight - b.scrollTop - b.clientHeight < 400) b.scrollTop = b.scrollHeight; };
+      else el.classList.add('ok');
       el.src = u;
     }).catch(function () { el.replaceWith(document.createTextNode('Файл недоступен')); });
   });
@@ -957,10 +1009,22 @@ function sendText() {
   if (!text) return;
   var body = { text: text };
   if (S.reply) body.replyToId = S.reply.id;
-  S.chatDraft = ''; t.value = ''; autosize(t); swapMain('');
-  return api('POST', '/requests/' + S.req.id + '/messages', body).then(function (m) {
-    S.reply = null; S.chat.push(m); renderComposer(); renderChat(); var b = $('chat'); if (b) b.scrollTop = b.scrollHeight;
-  }).catch(function (e) { S.chatDraft = text; renderComposer(); fail(e); });
+  // Сообщение появляется сразу, с часиками; когда сервер ответил — часики меняются на галочку.
+  var tmpId = 'tmp' + Date.now(), rp = S.reply, focused = document.activeElement === t;
+  var tmp = { id: tmpId, pending: true, mine: true, authorId: S.me.id, authorName: S.me.name, text: text, createdAt: new Date().toISOString(), replyTo: rp ? { id: rp.id, authorName: rp.authorName, text: rp.text, kind: rp.attachment && rp.attachment.kind } : null, reactions: [] };
+  S.chat.push(tmp); S.reply = null;
+  S.chatDraft = ''; t.value = ''; autosize(t); renderComposer(); renderChat();
+  // Клавиатура на телефоне не прячется: можно сразу писать дальше.
+  if (focused && $('msg')) $('msg').focus({ preventScroll: true });
+  var reqId = S.req.id;
+  return api('POST', '/requests/' + reqId + '/messages', body).then(function (m) {
+    if (!S.req || S.req.id !== reqId) return;
+    S.chatKeys = S.chatKeys || {}; S.chatKeys[m.id] = 'm' + tmpId;
+    var had = S.chat.some(function (x) { return x.id === m.id; });
+    S.chat = S.chat.filter(function (x) { return x.id !== tmpId; });
+    if (!had) S.chat.push(m);
+    renderChat();
+  }).catch(function (e) { S.chat = S.chat.filter(function (x) { return x.id !== tmpId; }); renderChat(); S.chatDraft = text; S.reply = rp; renderComposer(); fail(e); });
 }
 function replaceMsg(x) { S.chat = S.chat.map(function (m) { return m.id === x.id ? x : m; }); renderChat(); }
 function swapMain(text) { var b = $('cbMain'); if (b) b.outerHTML = mainBtn(text); }
@@ -1326,9 +1390,9 @@ document.addEventListener('change', function (ev) {
   if (act === 'vat') return api('PATCH', '/requests/' + S.req.id, { vatInvoice: el.checked }).then(reloadReq).catch(function (e) { el.checked = !el.checked; fail(e); });
   if (act === 'staffRole') {
     var nr = el.value, nm = el.getAttribute('data-name');
-    return ask(nm + ': роль «' + (ROLE[nr] || nr) + '»?', { text: 'Права сменятся сразу, человеку нужно будет войти заново', ok: 'Сменить роль' }).then(function (yes) {
+    return ask(nm + ': должность «' + (ROLE[nr] || nr) + '»?', { text: 'Права сменятся сразу, человеку нужно будет войти заново', ok: 'Сменить должность' }).then(function (yes) {
       if (!yes) return viewCompanies();
-      return api('PATCH', '/staff/' + el.getAttribute('data-id'), { role: nr }).then(function () { toast('Роль изменена'); viewCompanies(); }).catch(function (e) { fail(e); viewCompanies(); });
+      return api('PATCH', '/staff/' + el.getAttribute('data-id'), { role: nr }).then(function () { toast('Должность изменена'); viewCompanies(); }).catch(function (e) { fail(e); viewCompanies(); });
     });
   }
   if (act === 'reassign') { if (!el.value) return; return api('POST', '/companies/' + el.getAttribute('data-id') + '/reassign', { managerId: Number(el.value) }).then(function () { toast('Клиент передан менеджеру'); viewCompanies(); }).catch(fail); }

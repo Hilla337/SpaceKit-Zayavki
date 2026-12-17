@@ -198,7 +198,7 @@ tr:last-child td{border-bottom:0}
 .lb{position:fixed;inset:0;background:rgba(15,12,8,.9);z-index:90;display:grid;place-items:center;animation:fadeIn .2s;cursor:zoom-out}
 .lb img{max-width:94vw;max-height:90vh;border-radius:8px;animation:pop .25s var(--ease)}
 
-@media(max-width:820px){.two{grid-template-columns:1fr}.chatbox{position:static;height:70vh}}
+@media(max-width:820px){.two{grid-template-columns:1fr}.chatbox{position:relative;top:auto;height:70vh}}
 @media(max-width:520px){.grid{grid-template-columns:1fr}.span2{grid-column:auto}.who .nm{display:none}.logo img{height:22px}.msg{max-width:88%}
   .top .in{flex-wrap:nowrap;gap:8px;padding:8px 12px}.nav{overflow-x:auto;scrollbar-width:none}.nav button{padding:6px 8px;font-size:13px;white-space:nowrap}.who{gap:6px}.ib{width:34px;height:34px}h1{font-size:20px}}
 
@@ -258,3 +258,20 @@ a.ext .i{width:15px;height:15px}
 @media(max-width:520px){.lg-pa{flex-direction:row}.lg-pend{flex-wrap:wrap}.lg-kv{font-size:17px}}
 a.btn{display:inline-flex;align-items:center;text-decoration:none;color:inherit}
 a.btn.acc{color:#fff}
+
+/* --- чат плавнее, как в Telegram --- */
+@keyframes msgInMe{from{opacity:0;transform:translateY(10px) scale(.96);transform-origin:100% 100%}to{opacity:1;transform:none}}
+@keyframes msgInThem{from{opacity:0;transform:translateY(10px) scale(.96);transform-origin:0 100%}to{opacity:1;transform:none}}
+.msg.new{animation:msgInThem .28s var(--ease) both}
+.msg.me.new{animation-name:msgInMe}
+.msg .meta .i{transition:color .3s}
+.msg img.ph:not(.ok){min-height:180px}
+.msg img.ph.ok{animation:fadeIn .3s var(--ease)}
+.day{animation:fadeIn .3s both}
+.chat-down{position:absolute;right:14px;bottom:76px;width:42px;height:42px;border-radius:50%;border:1px solid var(--line);background:var(--card);box-shadow:var(--shadow);display:grid;place-items:center;cursor:pointer;opacity:0;transform:translateY(10px) scale(.9);pointer-events:none;transition:opacity .2s,transform .25s var(--ease);z-index:3}
+.chat-down.on{opacity:1;transform:none;pointer-events:auto}
+.chat-down .i{width:20px;height:20px}
+.chat-down span:empty{display:none}
+.chat-down span{position:absolute;top:-6px;right:-4px;min-width:18px;height:18px;padding:0 5px;border-radius:9px;background:var(--acc);color:#fff;font-size:11px;font-weight:500;display:grid;place-items:center}
+@media(prefers-reduced-motion:reduce){.msg.new,.day{animation:none}}
+.msg img.ph.still{animation:none}

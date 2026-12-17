@@ -24,7 +24,7 @@ body{min-height:100vh}
 <div class="top"><div class="in" id="top"></div></div>
 <div id="app"><div class="wrap loading"><div class="skel"></div><div class="skel"></div></div></div>
 <div class="toast" id="toast"></div>
-<div class="demo-chip" id="demoChip">Демо · <select id="demoRole" aria-label="Сменить роль"></select><button id="demoReset" type="button">сбросить</button></div>
+<div class="demo-chip" id="demoChip">Демо · <select id="demoRole" aria-label="Сменить должность"></select><button id="demoReset" type="button">сбросить</button></div>
 <script>
 ${safe(matcher)}
 </script>
@@ -41,7 +41,7 @@ ${safe(app.replaceAll("'/logo.png'", JSON.stringify(logo)).replaceAll('src="/log
 // Переключатель роли: войти за другого человека, не выходя на экран входа.
 (function () {
   var sel = document.getElementById('demoRole');
-  sel.innerHTML = '<option value="">Сменить роль…</option>' + SK_DEMO.roles.map(function (r) { return '<option value="' + r[1] + '">' + r[0] + '</option>'; }).join('');
+  sel.innerHTML = '<option value="">Сменить должность…</option>' + SK_DEMO.roles.map(function (r) { return '<option value="' + r[1] + '">' + r[0] + '</option>'; }).join('');
   sel.addEventListener('change', function () { var phone = sel.value; sel.value = ''; if (phone) SK_DEMO.login(phone); });
   document.getElementById('demoReset').addEventListener('click', function () { SK_DEMO.reset(); });
 })();

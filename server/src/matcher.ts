@@ -30,6 +30,7 @@ const EXPAND: Record<string, string[]> = {
 const SKIP_WORDS = ['шт', 'штук', 'штуки', 'штука', 'мешк', 'мешок', 'меш', 'лист', 'листов', 'упак', 'упаковк', 'уп', 'пачк', 'рулон', 'рул', 'компл', 'комплект',
   'по', 'для', 'на', 'с', 'и', 'в', 'из', 'под', 'к', 'от', 'или', 'nbsp', 'product', 'catalog', 'html', 'www', 'ru', 'https', 'http'];
 const ENDINGS = ['ами', 'ями', 'ого', 'его', 'ому', 'ему', 'ыми', 'ими', 'ая', 'яя', 'ое', 'ее', 'ые', 'ие', 'ый', 'ий', 'ой', 'ов', 'ев', 'ам', 'ям', 'ах', 'ях', 'ом', 'ем', 'ы', 'и', 'а', 'я', 'у', 'ю', 'е', 'о', 'ь'];
+const CURVE: Record<string, string> = { в: 'b', б: 'b', с: 'c', д: 'd', b: 'b', c: 'c', d: 'd' };
 const TR: Record<string, string> = {
   а: 'a', б: 'b', в: 'v', г: 'g', д: 'd', е: 'e', ж: 'zh', з: 'z', и: 'i', й: 'y', к: 'k', л: 'l', м: 'm', н: 'n', о: 'o', п: 'p', р: 'r',
   с: 's', т: 't', у: 'u', ф: 'f', х: 'h', ц: 'ts', ч: 'ch', ш: 'sh', щ: 'sch', ъ: '', ы: 'y', ь: '', э: 'e', ю: 'yu', я: 'ya',
@@ -60,6 +61,11 @@ export function tokens(s: string): string[] {
     .replace(/ё/g, 'е')
     .replace(/["″“”«»']/g, ' ')
     .replace(/(\d),(\d)/g, '$1.$2')
+    // Автоматы: «10А тип В», «10Авб», «В10», «С16» → b10 / c16 (кириллица и латиница одинаково, характеристика + ток).
+    .replace(/(\d{1,3})\s*а\s*(?:тип\s*|х-?ка\s*)?([bcdвсдб])[а-яb-d]?(?![a-zа-я])/g, (_m, n: string, c: string) => ` ${n} ${CURVE[c] ?? c}${n} `)
+    .replace(/(^|[^a-zа-я])([bcdвсд])(\d{1,3})(?![\d.x])/g, (_m, p: string, c: string, n: string) => `${p}${CURVE[c] ?? c}${n} ${n}`)
+    // Ток «10А», «16 A» → просто число.
+    .replace(/(\d{1,3})\s*[аa](?![a-zа-я\d])/g, '$1 ')
     .replace(/(\d)\s*[xх*×]\s*(?=\d)/g, '$1x');
   const out: string[] = [];
   const push = (w: string) => {
@@ -176,6 +182,17 @@ export class CatalogIndex {
     }
     this.nearCache.set(t, out);
     return out;
+  }
+
+  /**
+   * Поиск для строки поиска (менеджер, заказчик): те же правила, но без порога уверенности.
+   * Возвращает id товаров по убыванию оценки; отсекаем то, что заметно хуже лучшего.
+   */
+  search(query: string, limit = 30): number[] {
+    const s = this.suggest(query, 400);
+    if (!s.length) return [];
+    const top = s[0]!.score;
+    return s.filter((x) => x.score >= Math.max(0.3, top * 0.6)).slice(0, limit).map((x) => x.skuId);
   }
 
   /** Лучшие k товаров для строки заказчика. */

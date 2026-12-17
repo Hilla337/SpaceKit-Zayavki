@@ -125,6 +125,27 @@ function searchWords(q: string | undefined): string[] {
 export function registerRequestRoutes(app: FastifyInstance, deps: Deps): void {
   const { db } = deps;
 
+  /**
+   * Поиск по каталогу: сначала умный подбор (основы слов, транслит, опечатки, «10А тип В» = B10, «Автомат.выключатель» = два слова),
+   * затем то, что содержит все слова как есть (на случай, если подбор чего-то не понял). Возвращает id по порядку.
+   */
+  async function findCatalog(q: string | undefined, limit: number): Promise<number[]> {
+    const text = (q ?? '').trim().slice(0, 200);
+    if (text.replace(/\s/g, '').length < 2) return [];
+    const smart = (await catalogIndex(db)).search(text, 200);
+    const words = searchWords(text);
+    const like = (await db.query<{ id: number }>(
+      `SELECT id FROM catalog WHERE active AND ${words.map((_, k) => `${NAME_LC} LIKE $${k + 1}`).join(' AND ')}
+       ORDER BY (${NAME_LC} LIKE $${words.length + 1}) DESC, (stock > 0) DESC NULLS LAST, length(name), name LIMIT 200`,
+      [...words.map((w) => `%${w}%`), `${words[0]}%`])).rows.map((x) => Number(x.id));
+    // Есть товары, где все слова встречаются как написано («коллектор val» пока печатают Valtec) — показываем их, в порядке подбора.
+    if (like.length) {
+      const rank = new Map(smart.map((id, k) => [id, k]));
+      return like.map((id, k) => ({ id, r: rank.get(id) ?? 1000 + k })).sort((a, b) => a.r - b.r).slice(0, limit).map((x) => x.id);
+    }
+    return smart.slice(0, limit);
+  }
+
   // ---- создание заявки (заказчик) ----
   const objectSchema = {
     type: 'object',
@@ -628,16 +649,10 @@ export function registerRequestRoutes(app: FastifyInstance, deps: Deps): void {
   app.get<{ Querystring: { q?: string } }>('/catalog/pick', { preHandler: app.authenticate }, async (req, reply) => {
     const u = req.user!;
     if (u.status !== 'approved') return reply.code(403).send({ error: 'forbidden' });
-    // Каждое слово ищется отдельно: «коллектор 4» найдёт «Коллектор ... 4 выхода».
-    const words = searchWords(req.query.q);
-    if (words.length === 0 || words.join('').length < 2) return [];
-    const where = words.map((_, i) => `${NAME_LC} LIKE $${i + 1}`).join(' AND ');
-    const r = await db.query<{ id: number; name: string; stock: string | null }>(
-      // Сначала названия, которые начинаются с первого слова, затем то, что в наличии.
-      `SELECT id, name, stock FROM catalog WHERE active AND ${where}
-       ORDER BY (${NAME_LC} LIKE $${words.length + 1}) DESC, (stock > 0) DESC NULLS LAST, length(name), name LIMIT 50`,
-      [...words.map((w) => `%${w}%`), `${words[0]}%`],
-    );
+    const ids = await findCatalog(req.query.q, 50);
+    if (!ids.length) return [];
+    const r = await db.query<{ id: number; name: string; stock: string | null }>('SELECT id, name, stock FROM catalog WHERE id = ANY($1::bigint[])', [ids]);
+    r.rows.sort((x, y) => ids.indexOf(Number(x.id)) - ids.indexOf(Number(y.id)));
     return r.rows.map((c) => ({ id: c.id, name: c.name, inStock: c.stock === null ? null : Number(c.stock) > 0 }));
   });
 
@@ -645,13 +660,15 @@ export function registerRequestRoutes(app: FastifyInstance, deps: Deps): void {
   app.get<{ Querystring: { q?: string } }>('/catalog', { preHandler: app.authenticate }, async (req, reply) => {
     const u = req.user!;
     if (u.status !== 'approved' || (u.role !== 'manager' && u.role !== 'admin')) return reply.code(403).send({ error: 'forbidden' });
-    const words = searchWords(req.query.q);
-    const where = words.length ? words.map((_, i) => `${NAME_LC} LIKE $${i + 1}`).join(' AND ') : 'true';
-    const r = await db.query<{ id: number; store: string; store_code: string | null; name: string; price: string; stock: string | null }>(
-      // Сначала то, что есть в наличии, потом остальное.
-      `SELECT id, store, store_code, name, price, stock FROM catalog WHERE active AND ${where} ORDER BY (stock > 0) DESC NULLS LAST, name LIMIT 30`,
-      words.map((w) => `%${w}%`),
-    );
+    type Row = { id: number; store: string; store_code: string | null; name: string; price: string; stock: string | null };
+    let r;
+    if (!(req.query.q ?? '').trim()) {
+      r = await db.query<Row>('SELECT id, store, store_code, name, price, stock FROM catalog WHERE active ORDER BY (stock > 0) DESC NULLS LAST, name LIMIT 30');
+    } else {
+      const ids = await findCatalog(req.query.q, 30);
+      r = await db.query<Row>('SELECT id, store, store_code, name, price, stock FROM catalog WHERE id = ANY($1::bigint[])', [ids]);
+      r.rows.sort((x, y) => ids.indexOf(Number(x.id)) - ids.indexOf(Number(y.id)));
+    }
     return r.rows.map((c) => ({ id: c.id, store: c.store, storeCode: c.store_code, name: c.name, price: Number(c.price), stock: c.stock === null ? null : Number(c.stock) }));
   });
 }

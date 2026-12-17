@@ -34,7 +34,10 @@ await db.query(`INSERT INTO catalog (ms_id, store, store_code, name, price) VALU
   ('p5', '', NULL, 'Гипсокартон влагостойкий 12,5 мм 2500×1200', 690),
   ('p6', '', NULL, 'Коллектор STOUT 3/4″ на 3 выхода 1/2″', 1640),
   ('p7', '', NULL, 'Коллектор STOUT 3/4″ на 4 выхода 1/2″', 1980),
-  ('p8', '', NULL, 'Коллектор Valtec 1″ на 4 выхода с расходомерами', 8450)`);
+  ('p8', '', NULL, 'Коллектор Valtec 1″ на 4 выхода с расходомерами', 8450),
+  ('p9', '', NULL, 'Автоматический выключатель ABB SH201 B10 1P 6кА', 540),
+  ('p10', '', NULL, 'Автоматический выключатель ABB SH201 C16 1P 6кА', 560),
+  ('p11', '', NULL, 'Выключатель автоматический IEK ВА47-29 С25 1P', 210)`);
 const c = (await db.query<{ id: number }>(`INSERT INTO companies (name, status, manager_id, ms_counterparty_id) VALUES ('Профит Рум', 'approved', 1, '00000000-0000-4000-8000-0000000000aa') RETURNING id`)).rows[0]!.id;
 await db.query(`INSERT INTO users (phone, name, role, status, company_id) VALUES ('+79991110001', 'Эрнест', 'customer', 'approved', $1)`, [c]);
 await db.query(`INSERT INTO companies (name, status) VALUES ('Новый клиент без менеджера', 'pending')`);

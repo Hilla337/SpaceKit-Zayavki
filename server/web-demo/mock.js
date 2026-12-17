@@ -65,6 +65,10 @@
         [20, '', null, 'Коллектор STOUT 3/4″ на 3 выхода 1/2″', 1640],
         [21, '', null, 'Коллектор STOUT 3/4″ на 4 выхода 1/2″', 1980],
         [22, '', null, 'Коллектор Valtec 1″ на 4 выхода с расходомерами', 8450],
+        [23, '', null, 'Автоматический выключатель ABB SH201 B10 1P 6кА', 540],
+        [24, '', null, 'Автоматический выключатель ABB SH201 C16 1P 6кА', 560],
+        [25, '', null, 'Выключатель автоматический IEK ВА47-29 С25 1P', 210],
+        [26, '', null, 'Автомат дифференциальный ABB DSH201 C16 30мА', 4100],
       ].map(function (c) { return { id: c[0], store: c[1], code: c[2], name: c[3], price: c[4] }; }),
       objects: [
         { id: 1, companyId: 1, jk: 'Прайм Парк', street: 'Ленинградский проспект', house: '37/6', floor: '33', apt: '133Б', lift: 'грузовой', resp: 'Артур', respPhone: '+7 968 996-03-33', parking: 'есть', pass: 'не нужен' },
@@ -111,6 +115,8 @@
   var D;
   try { D = JSON.parse(localStorage.getItem(KEY)); } catch (e) { D = null; }
   if (!D || !D.seq) D = seed();
+  // Каталог всегда свежий из сборки: новые товары демо появляются без «сбросить».
+  else D.catalog = seed().catalog;
   function save() { try { localStorage.setItem(KEY, JSON.stringify(D)); } catch (e) { /* хранилище недоступно — работаем в памяти */ } }
   window.SK_DEMO.reset = function () { try { localStorage.removeItem(KEY); localStorage.removeItem('sk_token'); } catch (e) { /* ничего */ } location.hash = ''; location.reload(); };
 
@@ -150,7 +156,21 @@
 
   // Подбор по названию — тот же код, что на сервере (src/matcher.ts, вставляется сборкой демо как SKMatch).
   var mIx = null, mN = -1;
-  function matchIndex() {
+  // Поиск по каталогу как на сервере: умный подбор, затем всё, где есть все слова как есть.
+function demoFind(raw, limit) {
+  var lc = function (t) { return t.toLowerCase().replace(/ё/g, 'е'); };
+  var text = (raw || '').trim();
+  if (text.replace(/\s/g, '').length < 2) return [];
+  var smart = matchIndex() ? matchIndex().search(text, 200) : [];
+  var words = lc(text).split(/\s+/).filter(Boolean);
+  // Есть товары со всеми словами как написано — показываем их в порядке подбора, иначе умный подбор.
+  var like = D.catalog.filter(function (c) { var n = lc(c.name); return words.every(function (w) { return n.indexOf(w) >= 0; }); });
+  var rank = function (c) { var k = smart.indexOf(c.id); return k < 0 ? 1000 : k; };
+  var out = like.length ? like.sort(function (x, y) { return rank(x) - rank(y); }) : smart.map(function (id) { return byId(D.catalog, id); });
+  out = out.slice(0, limit);
+  return out;
+}
+function matchIndex() {
     if (typeof SKMatch === 'undefined') return null;
     if (!mIx || mN !== D.catalog.length) { mN = D.catalog.length; mIx = new SKMatch.CatalogIndex(D.catalog.map(function (c) { return { id: c.id, name: c.name, price: c.price, stock: c.id % 4 === 0 ? 0 : (c.id * 7) % 40 + 2 }; })); }
     return mIx;
@@ -249,18 +269,12 @@
     ['POST', /^\/notifications\/(\d+)\/read$/, function (q, u, m) { var n = byId(D.notes, Number(m[1])); if (!n || n.userId !== u.id) throw E(404, 'not_found'); n.read = true; return { ok: true }; }],
     ['GET', /^\/objects$/, function (q, u) { if (u.role !== 'customer') throw E(403, 'forbidden'); return D.objects.filter(function (o) { return o.companyId === u.companyId; }).slice().reverse(); }],
     ['GET', /^\/catalog\/pick$/, function (q, u) {
-      // Каталог для заказчика: без цен, слова ищутся по отдельности.
-      var lc = function (t) { return t.toLowerCase().replace(/ё/g, 'е'); };
-      var raw = lc(q.query.get('q') || ''), words = raw.split(/\s+/).filter(Boolean);
-      if (raw.replace(/\s/g, '').length < 2) return [];
-      return D.catalog.filter(function (c) { var n = lc(c.name); return words.every(function (w) { return n.indexOf(w) >= 0; }); })
-        .sort(function (a, b) { return (lc(b.name).indexOf(words[0]) === 0) - (lc(a.name).indexOf(words[0]) === 0); })
-        .slice(0, 50).map(function (c) { return { id: c.id, name: c.name, inStock: c.id % 4 !== 0 }; });
+      // Каталог для заказчика: без цен; тот же умный поиск, что на сервере.
+      return demoFind(q.query.get('q'), 50).map(function (c) { return { id: c.id, name: c.name, inStock: c.id % 4 !== 0 }; });
     }],
     ['GET', /^\/catalog$/, function (q, u) {
       if (u.role !== 'manager' && u.role !== 'admin') throw E(403, 'forbidden');
-      var t = (q.query.get('q') || '').toLowerCase();
-      return D.catalog.filter(function (c) { return c.name.toLowerCase().indexOf(t) >= 0; }).slice(0, 30).map(function (c) { return { id: c.id, store: c.store, storeCode: c.code, name: c.name, price: c.price, stock: c.id % 4 === 0 ? 0 : (c.id * 7) % 40 + 2 }; });
+      return demoFind(q.query.get('q'), 30).map(function (c) { return { id: c.id, store: c.store, storeCode: c.code, name: c.name, price: c.price, stock: c.id % 4 === 0 ? 0 : (c.id * 7) % 40 + 2 }; });
     }],
     ['GET', /^\/requests$/, function (q, u) {
       if (u.status !== 'approved') throw E(403, 'forbidden');
