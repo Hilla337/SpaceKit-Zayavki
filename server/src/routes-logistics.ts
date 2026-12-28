@@ -52,11 +52,13 @@ interface StopRow {
   items: number;
   unshipped: number;
   created_at: Date;
+  want_date: string | null;
+  want_window: string | null;
 }
 
 const STOP_SELECT = `
   SELECT s.id AS stop_id, s.trip_id, s.seq, s.status AS stop_status, s.reason, s.receiver, s.note AS stop_note, s.media, s.arrived_at, s.done_at,
-         r.id AS request_id, r.status::text AS request_status, r.company_id, c.name AS company_name, m.name AS manager_name, r.created_at,
+         r.id AS request_id, r.status::text AS request_status, r.company_id, c.name AS company_name, m.name AS manager_name, r.created_at, to_char(r.want_date, 'YYYY-MM-DD') AS want_date, r.want_window,
          o.id AS object_id, o.jk, o.street, o.house, o.entrance, o.floor, o.apt, o.height_limit, o.lift, o.resp_name, o.resp_phone, o.district,
          o.parking, o.pass, o.extra_info, o.lat, o.lon,
          (SELECT count(*)::int FROM request_items i WHERE i.request_id = r.id) AS items,
@@ -80,6 +82,8 @@ function card(r: StopRow) {
     companyName: r.company_name,
     managerName: r.manager_name,
     createdAt: r.created_at,
+    wantDate: r.want_date,
+    wantWindow: r.want_window,
     items: Number(r.items),
     unshipped: Number(r.unshipped),
     address: addressOf(r),
@@ -348,7 +352,7 @@ export function registerLogisticsRoutes(app: FastifyInstance, deps: Deps): void 
       ? (await db.query<StopRow>(`${STOP_SELECT} LEFT JOIN trip_stops s ON false
           WHERE r.status IN ('assembly', 'partial', 'shipped') AND NOT r.no_delivery
             AND NOT EXISTS (SELECT 1 FROM trip_stops x JOIN trips t ON t.id = x.trip_id WHERE x.request_id = r.id AND t.status <> 'cancelled' AND x.status IN ('wait', 'arrived', 'done'))
-          ORDER BY r.updated_at`)).rows.map(card)
+          ORDER BY r.want_date NULLS LAST, r.updated_at`)).rows.map(card)
       : [];
     const s = await settings();
     return { day, depot: s.depot, whAddress: s.whAddress, trips, pending };

@@ -53,9 +53,22 @@ const streets = ['Профсоюзная', 'Ленинградский прос�
 for (let i = 0; i < streets.length; i++) {
   const o = (await db.query<{ id: number }>(`INSERT INTO objects (company_id, jk, street, house, floor, apt, lift, resp_name, resp_phone, parking, pass) VALUES ($1, $2, $3, $4, '7', $5, 'грузовой', 'Артур', '+7 968 996-03-33', 'есть', $6) RETURNING id`,
     [c, i % 2 ? 'Символ' : null, streets[i], String(10 + i), String(40 + i), i % 3 ? 'нужен' : 'не нужен'])).rows[0]!.id;
-  const r = (await db.query<{ id: number }>(`INSERT INTO requests (company_id, created_by, status, object_id) VALUES ($1, $2, 'assembly', $3) RETURNING id`, [c, cust, o])).rows[0]!.id;
+  const r = (await db.query<{ id: number }>(`INSERT INTO requests (company_id, created_by, status, object_id, want_date, want_window, created_at)
+    VALUES ($1, $2, 'assembly', $3, (now() + interval '3 hours')::date + $4::int, $5, now() - interval '2 days') RETURNING id`, [c, cust, o, i % 3, i % 2 ? '9:00–12:00' : 'в течение дня'])).rows[0]!.id;
+  // Для сводки: заявка прошла путь «новая → в работе → на подтверждении → на сборке», менеджер ответил через 10–40 минут.
+  await db.query(`UPDATE request_status_log SET to_status = 'assembly', from_status = 'confirm', at = now() - interval '1 day' WHERE request_id = $1`, [r]);
+  await db.query(`INSERT INTO request_status_log (request_id, from_status, to_status, at) VALUES ($1, NULL, 'new', now() - interval '2 days'), ($1, 'new', 'work', now() - interval '2 days' + $2::int * interval '1 minute'), ($1, 'work', 'confirm', now() - interval '36 hours')`, [r, 10 + i * 6]);
   await db.query(`INSERT INTO request_items (request_id, name, qty, unit, match_state, sku_id, price) SELECT $1, name, 3, 'шт', 'found', id, price FROM catalog WHERE ms_id = $2`, [r, `p${(i % 8) + 1}`]);
 }
+// Сводка: зависшая новая заявка у Филиппа и «спящий» клиент (последний заказ 45 дней назад).
+const stuckR = (await db.query<{ id: number }>(`INSERT INTO requests (company_id, created_by) VALUES ($1, $2) RETURNING id`, [c, cust])).rows[0]!.id;
+await db.query(`INSERT INTO request_items (request_id, name, qty, unit) VALUES ($1, 'Плиточный клей Ceresit CM 11, 25 кг', 20, 'меш')`, [stuckR]);
+await db.query(`UPDATE request_status_log SET at = now() - interval '5 hours' WHERE request_id = $1`, [stuckR]);
+const sleepC = (await db.query<{ id: number }>(`INSERT INTO companies (name, status, manager_id) VALUES ('Ремонт Плюс', 'approved', 1) RETURNING id`)).rows[0]!.id;
+const sleepU = (await db.query<{ id: number }>(`INSERT INTO users (phone, name, role, status, company_id) VALUES ('+79991110005', 'Сергей', 'customer', 'approved', $1) RETURNING id`, [sleepC])).rows[0]!.id;
+const oldR = (await db.query<{ id: number }>(`INSERT INTO requests (company_id, created_by, status, created_at, no_delivery) VALUES ($1, $2, 'shipped', now() - interval '45 days', true) RETURNING id`, [sleepC, sleepU])).rows[0]!.id;
+await db.query(`INSERT INTO request_items (request_id, name, qty, unit, match_state, sku_id, price) SELECT $1, name, 40, 'шт', 'found', id, price FROM catalog WHERE ms_id = 'p5'`, [oldR]);
+
 await db.query(`INSERT INTO ms_demands (ms_id, name, moment, counterparty_id, counterparty_name, sum, payed) VALUES
   ('d1', '00101', now() - interval '16 days', '00000000-0000-4000-8000-0000000000aa', 'Профит Рум', 409949, 66044),
   ('d2', '00102', now() - interval '3 days', '00000000-0000-4000-8000-0000000000bb', 'Плаза', 8800, 0),

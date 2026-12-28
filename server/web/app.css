@@ -94,6 +94,7 @@ h2{font-size:12px;text-transform:uppercase;letter-spacing:.7px;color:var(--mute)
 .tag.ok{background:var(--oks);color:var(--ok)}
 .tag.warn{background:var(--warns);color:var(--warn)}
 .tag.acc{background:var(--accs);color:var(--acc2)}
+.tag.bad{background:var(--bads,#f6e0dc);color:var(--bad)}
 .tabs{display:flex;gap:4px;flex-wrap:wrap;margin-bottom:12px}
 .tabs button{border:0;background:none;padding:7px 11px;border-radius:6px;cursor:pointer;color:var(--mute);font-weight:400;transition:background .2s,color .2s}
 .tabs button:hover{color:var(--ink)}
@@ -275,3 +276,5 @@ a.btn.acc{color:#fff}
 .chat-down span{position:absolute;top:-6px;right:-4px;min-width:18px;height:18px;padding:0 5px;border-radius:9px;background:var(--acc);color:#fff;font-size:11px;font-weight:500;display:grid;place-items:center}
 @media(prefers-reduced-motion:reduce){.msg.new,.day{animation:none}}
 .msg img.ph.still{animation:none}
+.crm-bar{height:6px;background:var(--card2);border-radius:3px;margin-top:4px;overflow:hidden}
+.crm-bar i{display:block;height:100%;background:var(--acc);border-radius:3px;transition:width .6s ease}

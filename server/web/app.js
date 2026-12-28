@@ -8,6 +8,7 @@ var CO_ST = { pending: 'ждёт подтверждения', approved: 'под�
 var ROLE = { customer: 'Заказчик', manager: 'Менеджер', picker: 'Сборщик', admin: 'Админ' };
 var UNITS = ['шт', 'м²', 'м', 'уп', 'меш', 'кг', 'л', 'рул', 'лист', 'пар', 'компл'];
 var LIFT = ['грузовой', 'пассажирский', 'нет'];
+var WINDOWS = ['в течение дня', '9:00–12:00', '12:00–15:00', '15:00–18:00'];
 var OBJ_F = [
   ['jk', 'Название ЖК', 0], ['street', 'Улица', 1], ['house', 'Дом', 1], ['entrance', 'Подъезд', 0], ['floor', 'Этаж', 1], ['apt', 'Квартира', 1],
   ['height', 'Ограничение по высоте', 0], ['lift', 'Лифт', 1], ['resp', 'Ответственное лицо', 1], ['respPhone', 'Телефон ответственного', 1],
@@ -299,6 +300,7 @@ function route() {
   var h = location.hash.replace(/^#/, '') || '/';
   var m;
   if (S.me.status !== 'approved') return viewPending();
+  if (window.CRM && CRM.route(h)) return;
   if (window.LG && LG.route(h)) return;
   if ((m = h.match(/^\/r\/(\d+)$/))) return viewRequest(Number(m[1]));
   if (h === '/new' && S.me.role === 'customer') return viewNew();
@@ -322,6 +324,7 @@ function renderTop() {
     var nav = me.role === 'driver' || me.role === 'logist' ? [] : [['#/', me.role === 'picker' ? 'Сборка' : 'Заявки']];
     if (me.role === 'customer') nav.push(['#/new', 'Новая заявка']);
     if (isStaff()) nav.push(['#/companies', 'Клиенты']);
+    if (window.CRM) nav = nav.concat(CRM.nav(me));
     if (window.LG) nav = nav.concat(LG.nav(me));
     h += '<div class="nav">' + nav.map(function (n) { return '<button data-go="' + n[0] + '" class="' + (cur === n[0] || (n[0] !== '#/' && cur.indexOf(n[0] + '/') === 0) ? 'on' : '') + '">' + n[1] + '</button>'; }).join('') + '</div>';
   }
@@ -452,7 +455,14 @@ function pushNudge() {
 // ---------- новая заявка (заказчик) ----------
 // В списках выбора нет «не выбрано»: сразу стоит первое допустимое значение.
 var OBJ_SELECT = { lift: LIFT, parking: ['есть', 'нет'], pass: ['нужен', 'не нужен'] };
-function newDraft() { return { objectId: null, obj: { lift: LIFT[0], parking: OBJ_SELECT.parking[0], pass: OBJ_SELECT.pass[0] }, items: [] }; }
+// Желаемая доставка по умолчанию — завтра (с субботы и воскресенья — понедельник).
+function nextWorkDay() { var d = new Date(Date.now() + 3 * 3600000 + 86400000); while (d.getUTCDay() === 0 || d.getUTCDay() === 6) d = new Date(d.getTime() + 86400000); return d.toISOString().slice(0, 10); }
+function dmShort(d) { return d ? d.slice(8, 10) + '.' + d.slice(5, 7) : ''; }
+function newDraft() { return { objectId: null, obj: { lift: LIFT[0], parking: OBJ_SELECT.parking[0], pass: OBJ_SELECT.pass[0] }, items: [], wantDate: nextWorkDay(), wantWindow: WINDOWS[0] }; }
+function wantFields(date, win, attr) {
+  return '<div class="f"><label>Дата</label><input type="date" ' + attr + '="date" min="' + new Date(Date.now() + 3 * 3600000).toISOString().slice(0, 10) + '" value="' + esc(date || '') + '"></div>' +
+    '<div class="f"><label>Время</label><select ' + attr + '="window">' + WINDOWS.map(function (w) { return '<option' + (win === w ? ' selected' : '') + '>' + w + '</option>'; }).join('') + '</select></div>';
+}
 function viewNew() {
   if (!S.draft) S.draft = newDraft();
   api('GET', '/objects').then(function (objs) { S.objects = objs; renderNew(); }).catch(fail);
@@ -486,6 +496,7 @@ function renderNew() {
       return '<div class="f">' + lab + '<input data-obj="' + k + '" value="' + esc(v) + '"></div>';
     }).join('') + '</div></div>';
   }
+  h += '<h2>Когда привезти</h2><div class="card"><div class="grid">' + wantFields(d.wantDate, d.wantWindow, 'data-want') + '</div><div class="xs" style="margin-top:6px">Это пожелание: точное время доставки согласует логист</div></div>';
   h += '<div class="btns"><button class="btn pri full" data-act="submitNew">Отправить заявку</button></div></div>';
   $('app').innerHTML = h;
 }
@@ -671,6 +682,7 @@ function submitNew() {
   });
   if (!items.length) { toast('Добавьте товары: найдите их в каталоге или загрузите смету', true); var cc = $('custCat'); if (cc) cc.focus(); return; }
   var body = { items: items };
+  if (d.wantDate) { body.wantDate = d.wantDate; body.wantWindow = d.wantWindow || WINDOWS[0]; }
   if (d.objectId) body.objectId = d.objectId;
   else {
     var o = {};
@@ -682,6 +694,7 @@ function submitNew() {
 
 // ---------- карточка заявки ----------
 function viewRequest(id) {
+  S.wantOpen = false;
   api('GET', '/requests/' + id).then(function (r) { S.req = r; S.sel = {}; S.chat = null; S.chatDraft = ''; if (S.rec) stopRec(false); renderRequest(); loadChat(true); }).catch(function (e) { $('app').innerHTML = '<div class="wrap"><div class="empty">' + esc(e.message) + '</div></div>'; });
 }
 function reloadReq() { return api('GET', '/requests/' + S.req.id).then(function (r) { S.req = r; renderRequest(); }); }
@@ -723,6 +736,7 @@ function renderRequest() {
   if (role === 'customer') {
     if (r.status === 'confirm') { a.push(btn('pri', 'Подтвердить', 'status', 'assembly')); a.push(btn('', 'Попросить изменить', 'askChange')); }
     if (['new', 'work', 'confirm'].indexOf(r.status) >= 0) a.push(btn('bad', 'Отменить заявку', 'cancel'));
+    a.push(btn('', 'Повторить заказ', 'repeat'));
   }
   if (own) {
     if (r.status === 'new') a.push(btn('pri', 'Взять в работу', 'status', 'work'));
@@ -741,6 +755,12 @@ function renderRequest() {
 
   // отгрузки и история
   if (r.shipments && r.shipments.length) h += '<h2>Отгрузки</h2><div class="card">' + r.shipments.map(function (s) { return '<div class="row"><b>' + esc(s.number) + '</b><span class="sp s">' + s.itemIds.length + ' поз.</span><span class="xs">' + when(s.at) + '</span></div>'; }).join('') + '</div>';
+  var wantEdit = r.status !== 'shipped' && r.status !== 'cancelled' && (role === 'customer' || own || role === 'logist' || role === 'picker');
+  if (r.wantDate || wantEdit) {
+    h += '<h2>Желаемая доставка</h2><div class="card">' + (r.wantDate ? '<div class="row"><b class="sp">' + dmShort(r.wantDate) + ', ' + esc(r.wantWindow || '') + '</b>' : '<div class="row"><span class="sp s">Не указана</span>') +
+      (wantEdit ? '<button class="btn sm" data-act="wantEdit">Изменить</button>' : '') + '</div>' +
+      (S.wantOpen ? '<div class="grid" style="margin-top:8px">' + wantFields(r.wantDate || nextWorkDay(), r.wantWindow || WINDOWS[0], 'data-want-r') + '</div><div class="btns"><button class="btn pri sm" data-act="wantSave">Сохранить</button>' + (r.wantDate ? '<button class="btn sm" data-act="wantClear">Убрать дату</button>' : '') + '</div>' : '') + '</div>';
+  }
   if (r.object) h += '<h2>Объект</h2><div class="card">' + OBJ_F.filter(function (f) { return r.object[f[0]]; }).map(function (f) { return '<div class="row s"><span style="min-width:170px">' + f[1] + '</span><span class="sp" style="color:var(--ink)">' + esc(r.object[f[0]]) + '</span></div>'; }).join('') + '</div>';
   if (r.history && r.history.length) h += '<h2>История</h2><div class="hist">' + r.history.map(function (x) { return '<div><b>' + when(x.at) + '</b><span>' + esc(x.text) + '</span></div>'; }).join('') + '</div>';
   h += '</div><div>';
@@ -1350,6 +1370,16 @@ document.addEventListener('click', function (ev) {
     case 'delItem': S.draft.items.splice(Number(el.getAttribute('data-i')), 1); return renderNew();
     case 'submitNew': return submitNew();
     case 'status': return api('POST', '/requests/' + r.id + '/status', { to: arg }).then(function () { toast(arg === 'assembly' ? 'Заявка подтверждена и передана на сборку' : arg === 'confirm' ? 'Отправлено заказчику на подтверждение' : 'Готово'); return reloadReq(); }).catch(fail);
+    case 'wantEdit': S.wantOpen = !S.wantOpen; return renderRequest();
+    case 'wantSave': case 'wantClear': {
+      var wd = document.querySelector('[data-want-r="date"]'), ww = document.querySelector('[data-want-r="window"]');
+      var body = act === 'wantClear' ? { date: null } : { date: wd && wd.value ? wd.value : null, window: ww ? ww.value : WINDOWS[0] };
+      return api('PUT', '/requests/' + r.id + '/want', body).then(function () { S.wantOpen = false; toast(body.date ? 'Желаемая доставка: ' + dmShort(body.date) + ', ' + body.window : 'Дата доставки убрана'); return reloadReq(); }).catch(fail);
+    }
+    case 'repeat': return api('GET', '/requests/' + r.id + '/repeat').then(function (d) {
+      var dr = newDraft(); dr.objectId = d.objectId; dr.items = d.items; S.draft = dr;
+      toast('Позиции заявки №' + r.id + ' перенесены в новую заявку. Проверьте количество и отправьте'); go('#/new');
+    }).catch(fail);
     case 'askChange': {
       return ask('Что изменить в заявке?', { input: 'Например: убрать грунтовку, добавить 5 мешков Ротбанда', ok: 'Отправить менеджеру' }).then(function (c) {
         if (!c) return;
@@ -1381,6 +1411,7 @@ document.addEventListener('click', function (ev) {
 document.addEventListener('change', function (ev) {
   var el = ev.target;
   if (el.hasAttribute('data-obj')) { S.draft.obj[el.getAttribute('data-obj')] = el.value; return; }
+  if (el.hasAttribute('data-want')) { S.draft[el.getAttribute('data-want') === 'date' ? 'wantDate' : 'wantWindow'] = el.value; return; }
   if (el.hasAttribute('data-item') && el.hasAttribute('data-k')) { var it = S.draft.items[Number(el.getAttribute('data-item'))]; it[el.getAttribute('data-k')] = el.value; return; }
   if (el.hasAttribute('data-price')) {
     var v = el.value.trim(); if (v === '') return;

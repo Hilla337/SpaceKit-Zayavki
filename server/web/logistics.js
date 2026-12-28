@@ -127,7 +127,7 @@ var LG = (function () {
   function reloadDay() { return api('GET', '/log/board?day=' + L.day).then(function (b) { L.board = b; renderDay(); }); }
   function stopHtml(t, s, i, n) {
     var o = s.object || {}, log = isLog() && t.status !== 'done';
-    var h = '<div class="lg-stop"><div class="row"><span class="lg-n">' + (i + 1) + '</span><b class="sp"><a href="#/r/' + s.requestId + '">№' + s.requestId + '</a> · ' + esc(s.companyName) + '</b>' + stopPill(s.status) + '</div>' +
+    var h = '<div class="lg-stop"><div class="row"><span class="lg-n">' + (i + 1) + '</span><b class="sp"><a href="#/r/' + s.requestId + '">№' + s.requestId + '</a> · ' + esc(s.companyName) + '</b>' + wantTag(s) + stopPill(s.status) + '</div>' +
       '<div class="s">' + esc(s.address || 'адрес не указан') + (o.lat == null ? ' <span class="tag warn">нет на карте</span>' : '') + '</div>' +
       '<div class="xs">' + objLine(o) + (o.resp ? ' · принимает: ' + esc(o.resp) + ' ' + tel(o.respPhone) : '') + '</div>' +
       (s.reason ? '<div class="xs">Причина: ' + esc(s.reason) + '</div>' : '') + (s.receiver ? '<div class="xs">Принял(а): ' + esc(s.receiver) + (s.media ? ' · файлов: ' + s.media : '') + '</div>' : '');
@@ -163,10 +163,16 @@ var LG = (function () {
     if (ph && t.status !== 'done') { var w = wa(ph, 'Рейс ' + dmy(t.day) + ':\n' + t.stops.map(function (s, i) { return (i + 1) + '. ' + s.address; }).join('\n') + '\nМаршрут: ' + t.routeUrl); if (w) b.push('<a class="btn sm" href="' + w + '" target="_blank" rel="noopener">Маршрут водителю в WhatsApp</a>'); }
     return h + (b.length ? '<div class="btns">' + b.join('') + '</div>' : '') + '</div>';
   }
+  // Желаемая доставка заказчика: красным, если день уже прошёл, зелёным — если это выбранный день.
+  function wantTag(p) {
+    if (!p.wantDate) return '';
+    var cls = p.wantDate < today() ? 'bad' : L.board && p.wantDate === L.board.day ? 'ok' : 'acc';
+    return ' <span class="tag ' + cls + '" title="Желаемая доставка">' + dmy(p.wantDate).slice(0, 5) + (p.wantWindow && p.wantWindow !== 'в течение дня' ? ' ' + esc(p.wantWindow) : '') + '</span>';
+  }
   function pendingHtml(p) {
     var o = p.object || {};
     return '<label class="lg-pend' + (L.sel[p.requestId] ? ' on' : '') + '"><input type="checkbox" data-lsel="' + p.requestId + '"' + (L.sel[p.requestId] ? ' checked' : '') + '>' +
-      '<span class="sp"><b>№' + p.requestId + '</b> · ' + esc(p.companyName) + (p.managerName ? ' <span class="xs">(' + esc(p.managerName) + ')</span>' : '') + ' ' + pill(p.requestStatus) +
+      '<span class="sp"><b>№' + p.requestId + '</b> · ' + esc(p.companyName) + (p.managerName ? ' <span class="xs">(' + esc(p.managerName) + ')</span>' : '') + ' ' + pill(p.requestStatus) + wantTag(p) +
       '<span class="s" style="display:block">' + esc(p.address || 'адрес не указан') + (o.id && o.lat == null ? ' <span class="tag warn">точку найдём по адресу</span>' : '') + '</span>' +
       '<span class="xs" style="display:block">' + objLine(o) + ' · ' + p.items + ' поз.' + (p.unshipped ? ', не отгружено ' + p.unshipped : '') + '</span></span>' +
       '<span class="lg-pa"><a href="#/r/' + p.requestId + '" class="xs">открыть</a><button class="btn sm" data-lact="noDelivery" data-r="' + p.requestId + '" title="Заказчик забирает сам">Самовывоз</button></span></label>';

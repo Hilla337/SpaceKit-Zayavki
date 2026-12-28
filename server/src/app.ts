@@ -7,6 +7,7 @@ import { registerChatRoutes } from './routes-chat.js';
 import { registerCompanyRoutes } from './routes-companies.js';
 import { registerOcrRoutes } from './routes-ocr.js';
 import { registerLogisticsRoutes } from './routes-logistics.js';
+import { registerStatsRoutes } from './routes-stats.js';
 import type { Geocoder } from './routing.js';
 import { registerRequestRoutes } from './routes-requests.js';
 import { registerShipRoutes } from './routes-ship.js';
@@ -83,6 +84,7 @@ export function buildApp(deps: Deps): FastifyInstance {
     '/app.css': ['app.css', 'text/css; charset=utf-8'],
     '/sheet.js': ['sheet.js', 'text/javascript; charset=utf-8'],
     '/logistics.js': ['logistics.js', 'text/javascript; charset=utf-8'],
+    '/crm.js': ['crm.js', 'text/javascript; charset=utf-8'],
     '/logo.png': ['logo.png', 'image/png'],
     '/icon-192.png': ['icon-192.png', 'image/png'],
     '/icon-512.png': ['icon-512.png', 'image/png'],
@@ -134,6 +136,7 @@ export function buildApp(deps: Deps): FastifyInstance {
   registerChatRoutes(app, deps, clock);
   registerOcrRoutes(app);
   registerLogisticsRoutes(app, deps);
+  registerStatsRoutes(app, deps);
 
   return app;
 }

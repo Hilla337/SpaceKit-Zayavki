@@ -7,6 +7,7 @@ import { nominatimGeocoder } from './routing.js';
 import { webhookSecret } from './ms-webhook.js';
 import { startPushWorker, vapidKeys, WebPushSender } from './push.js';
 import { ConsoleSmsSender, startSmsWorker } from './sms.js';
+import { notifyStuck } from './routes-stats.js';
 
 if (!['none', 'console'].includes(config.smsProvider)) {
   throw new Error(`Неизвестный SMS_PROVIDER «${config.smsProvider}». Доступны none и console.`);
@@ -111,6 +112,11 @@ try {
 } catch (err) {
   app.log.error({ err }, 'push-уведомления не запущены');
 }
+
+// Напоминания менеджерам о зависших заявках (раз в 10 минут, днём).
+const stuckT = setInterval(() => { notifyStuck(db).catch((err) => app.log.error({ err }, 'напоминания о зависших заявках')); }, 10 * 60_000);
+stuckT.unref();
+app.addHook('onClose', async () => clearInterval(stuckT));
 
 const boot = await ensureBootstrapAdmin(db);
 if (boot !== 'skipped') app.log.info(`первый админ из окружения: ${boot}`);

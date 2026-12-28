@@ -12,6 +12,9 @@ import { catalogIndex, confident, memoKey, type Suggestion } from './matcher.js'
 
 const UNITS = ['шт', 'м²', 'м', 'уп', 'меш', 'кг', 'л', 'рул', 'лист', 'пар', 'компл'];
 const LIFTS = ['грузовой', 'пассажирский', 'нет'];
+/** Желаемое время доставки (в списке нет «не выбрано»: сразу первое значение). */
+export const WINDOWS = ['в течение дня', '9:00–12:00', '12:00–15:00', '15:00–18:00'];
+const DATE_RE = '^\\d{4}-\\d{2}-\\d{2}$';
 
 /** Поля объекта в API совпадают с демо; здесь они сопоставляются со столбцами базы. */
 const OBJECT_COLUMNS: Record<string, string> = {
@@ -46,6 +49,8 @@ export interface RequestRow {
   ms_order_name: string | null;
   ms_counterparty_id: string | null;
   vat_invoice: boolean;
+  want_date: string | null;
+  want_window: string | null;
   created_at: Date;
   updated_at: Date;
   company_name: string;
@@ -93,7 +98,7 @@ function presentItem(i: ItemRow, staff: boolean, prices: boolean, suggest?: Sugg
 
 export async function loadRequest(q: Queryable, id: number, lock = false): Promise<RequestRow | undefined> {
   const r = await q.query<RequestRow>(
-    `SELECT r.id, r.company_id, r.status, r.created_by, r.object_id, r.change_comment, r.ms_order_id, r.ms_order_name, r.vat_invoice, r.created_at, r.updated_at,
+    `SELECT r.id, r.company_id, r.status, r.created_by, r.object_id, r.change_comment, r.ms_order_id, r.ms_order_name, r.vat_invoice, to_char(r.want_date, 'YYYY-MM-DD') AS want_date, r.want_window, r.created_at, r.updated_at,
             c.name AS company_name, c.ms_counterparty_id, c.status AS company_status, c.manager_id, c.show_prices_early
      FROM requests r JOIN companies c ON c.id = r.company_id
      WHERE r.id = $1 ${lock ? 'FOR UPDATE OF r' : ''}`,
@@ -157,6 +162,8 @@ export function registerRequestRoutes(app: FastifyInstance, deps: Deps): void {
     Body: {
       object?: Record<string, string>;
       objectId?: number;
+      wantDate?: string;
+      wantWindow?: string;
       items: { name: string; qty: number; unit?: string; url?: string; store?: string; code?: string; note?: string; skuId?: number }[];
     };
   }>(
@@ -171,6 +178,8 @@ export function registerRequestRoutes(app: FastifyInstance, deps: Deps): void {
           properties: {
             object: objectSchema,
             objectId: { type: 'integer', minimum: 1 },
+            wantDate: { type: 'string', pattern: DATE_RE },
+            wantWindow: { type: 'string', enum: WINDOWS },
             items: {
               type: 'array',
               minItems: 1,
@@ -199,7 +208,7 @@ export function registerRequestRoutes(app: FastifyInstance, deps: Deps): void {
       const u = req.user!;
       if (u.role !== 'customer' || u.status !== 'approved' || u.companyId === null) return reply.code(403).send({ error: 'forbidden' });
       const companyId = u.companyId;
-      const { object, objectId, items } = req.body;
+      const { object, objectId, items, wantDate, wantWindow } = req.body;
 
       if (objectId === undefined && !object) return reply.code(400).send({ error: 'object_required' });
       if (object) {
@@ -227,8 +236,9 @@ export function registerRequestRoutes(app: FastifyInstance, deps: Deps): void {
         }
 
         const rq = await q.query<{ id: number }>(
-          `INSERT INTO requests (company_id, created_by, object_id, vat_invoice) SELECT $1, $2, $3, vat_invoice FROM companies WHERE id = $1 RETURNING id`,
-          [companyId, u.id, objId],
+          `INSERT INTO requests (company_id, created_by, object_id, vat_invoice, want_date, want_window)
+           SELECT $1, $2, $3, vat_invoice, $4, $5 FROM companies WHERE id = $1 RETURNING id`,
+          [companyId, u.id, objId, wantDate ?? null, wantDate ? (wantWindow ?? WINDOWS[0]) : null],
         );
         const requestId = rq.rows[0]!.id;
 
@@ -418,6 +428,8 @@ export function registerRequestRoutes(app: FastifyInstance, deps: Deps): void {
       companyName: r.company_name,
       managerId: r.manager_id,
       changeComment: r.change_comment,
+      wantDate: r.want_date,
+      wantWindow: r.want_window,
       ...(staff ? { vatInvoice: r.vat_invoice, msOrder: r.ms_order_name } : {}),
       createdAt: r.created_at,
       updatedAt: r.updated_at,
@@ -536,6 +548,55 @@ export function registerRequestRoutes(app: FastifyInstance, deps: Deps): void {
       return { ok: true };
     },
   );
+
+  // ---- желаемая дата доставки: заказчик, менеджер клиента, админ, логистика; пока заявка не отгружена полностью ----
+  app.put<{ Params: { id: string }; Body: { date: string | null; window?: string } }>(
+    '/requests/:id/want',
+    {
+      preHandler: app.authenticate,
+      schema: { body: { type: 'object', required: ['date'], additionalProperties: false, properties: {
+        date: { anyOf: [{ type: 'string', pattern: DATE_RE }, { type: 'null' }] }, window: { type: 'string', enum: WINDOWS } } } },
+    },
+    async (req, reply) => {
+      const u = req.user!;
+      const id = parseId(req.params.id);
+      const r = id ? await loadRequest(db, id) : undefined;
+      if (!r || !canViewRequest(u, requestInfo(r), companyInfo(r))) return reply.code(404).send({ error: 'not_found' });
+      const logistics = u.status === 'approved' && ['admin', 'logist', 'picker'].includes(u.role);
+      const can = u.status === 'approved' && (u.role === 'customer' || logistics || (u.role === 'manager' && r.manager_id === u.id));
+      if (!can) return reply.code(403).send({ error: 'forbidden' });
+      if (r.status === 'shipped' || r.status === 'cancelled') return reply.code(409).send({ error: 'closed' });
+      const date = req.body.date;
+      const win = date ? (req.body.window ?? WINDOWS[0]!) : null;
+      if (date === r.want_date && win === r.want_window) return { ok: true, wantDate: date, wantWindow: win };
+      const label = date ? `${date.slice(8, 10)}.${date.slice(5, 7)}, ${win}` : 'не указано';
+      await db.tx(async (q) => {
+        await q.query('UPDATE requests SET want_date = $2, want_window = $3 WHERE id = $1', [id, date, win]);
+        await addHistory(q, id!, u.id, `${u.name}: желаемая доставка ${label}`);
+        const other = u.role === 'customer' ? await staffOfCompany(q, r.company_id) : await customersOfCompany(q, r.company_id);
+        await notifyUsers(q, other.filter((x) => x !== u.id), id!, `Заявка №${id}: желаемая доставка ${label}`);
+      });
+      return { ok: true, wantDate: date, wantWindow: win };
+    },
+  );
+
+  // ---- повторить заказ: черновик новой заявки из прошлой (заказчик правит и отправляет сам) ----
+  app.get<{ Params: { id: string } }>('/requests/:id/repeat', { preHandler: app.authenticate }, async (req, reply) => {
+    const u = req.user!;
+    const id = parseId(req.params.id);
+    const r = id ? await loadRequest(db, id) : undefined;
+    if (!r || u.role !== 'customer' || !canViewRequest(u, requestInfo(r), companyInfo(r))) return reply.code(404).send({ error: 'not_found' });
+    const items = (await db.query<{ name: string; qty: string; unit: string | null; url: string | null; store: string | null; store_code: string | null; sku_id: number | null; sku_name: string | null }>(
+      `SELECT i.name, i.qty, i.unit, i.url, i.store, i.store_code, c.id AS sku_id, c.name AS sku_name
+       FROM request_items i LEFT JOIN catalog c ON c.id = i.sku_id AND c.active WHERE i.request_id = $1 ORDER BY i.id`, [id])).rows;
+    return {
+      objectId: r.object_id,
+      // Подобранный товар повторяем нашим товаром из каталога (сразу с ценой продажи), остальное — строкой, как писал заказчик.
+      items: items.map((i) => (i.sku_id
+        ? { name: i.sku_name!, qty: Number(i.qty), unit: i.unit ?? 'шт', skuId: Number(i.sku_id) }
+        : { name: i.name, qty: Number(i.qty), unit: i.unit ?? 'шт', ...(i.url ? { url: i.url } : {}), ...(i.store ? { store: i.store } : {}), ...(i.store_code ? { code: i.store_code } : {}) })),
+    };
+  });
 
   // ---- счёт с НДС в этой заявке (менеджер клиента или админ, пока заказ в МойСклад не создан) ----
   app.patch<{ Params: { id: string }; Body: { vatInvoice: boolean } }>(
