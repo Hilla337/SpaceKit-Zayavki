@@ -278,3 +278,8 @@ a.btn.acc{color:#fff}
 .msg img.ph.still{animation:none}
 .crm-bar{height:6px;background:var(--card2);border-radius:3px;margin-top:4px;overflow:hidden}
 .crm-bar i{display:block;height:100%;background:var(--acc);border-radius:3px;transition:width .6s ease}
+.crm-help{margin-bottom:8px}
+.crm-help summary{cursor:pointer;list-style:none;padding:2px 0}
+.crm-help summary::-webkit-details-marker{display:none}
+.crm-help ol{margin:10px 0 2px;padding-left:20px;line-height:1.5}
+.crm-help li{margin-bottom:6px}

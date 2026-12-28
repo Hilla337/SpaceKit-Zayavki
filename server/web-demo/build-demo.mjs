@@ -7,6 +7,7 @@ const web = (f) => new URL(`../web/${f}`, import.meta.url);
 const css = readFileSync(web('app.css'), 'utf8');
 const app = readFileSync(web('app.js'), 'utf8');
 const sheet = readFileSync(web('sheet.js'), 'utf8');
+const crm = readFileSync(web('crm.js'), 'utf8');
 const mock = readFileSync(new URL('./mock.js', import.meta.url), 'utf8');
 // Подбор по названию из каталога — тот же код, что на сервере.
 const matcher = buildSync({ entryPoints: [new URL('../src/matcher.ts', import.meta.url).pathname], bundle: true, format: 'iife', globalName: 'SKMatch', write: false, target: 'es2019' }).outputFiles[0].text;
@@ -36,6 +37,9 @@ ${safe(sheet)}
 </script>
 <script>
 ${safe(app.replaceAll("'/logo.png'", JSON.stringify(logo)).replaceAll('src="/logo.png"', `src="${logo}"`))}
+</script>
+<script>
+${safe(crm)}
 </script>
 <script>
 // Переключатель роли: войти за другого человека, не выходя на экран входа.

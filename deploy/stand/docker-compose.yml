@@ -43,6 +43,29 @@ services:
       MS_ORGANIZATION_ID: '6b6f7a0f-77aa-11f0-0a80-1726002d9376'
       MS_STORE_ID: '6b7181fb-77aa-11f0-0a80-1726002d9379'
 
+  # Резервные копии базы: дамп через минуту после запуска и затем раз в сутки, хранятся 14 дней (том backups на диске ВМ).
+  # Восстановление описано в deploy/stand/README.md («Резервные копии»).
+  backup:
+    image: postgres:16-alpine
+    restart: always
+    depends_on:
+      - db
+    environment:
+      PGPASSWORD: __DB_PASSWORD__
+    volumes:
+      - backups:/backups
+    command:
+      - sh
+      - -c
+      - |
+        sleep 60
+        while true; do
+          f=/backups/zayavki-$$(date +%F).dump
+          if pg_dump -h db -U zayavki -Fc zayavki > $$f.tmp; then mv $$f.tmp $$f; echo "резервная копия $$f готова"; else echo "резервная копия не удалась"; fi
+          find /backups -name 'zayavki-*.dump' -mtime +14 -delete
+          sleep 86400
+        done
+
   caddy:
     image: caddy:2-alpine
     restart: always
@@ -90,3 +113,4 @@ services:
 volumes:
   pgdata: {}
   caddy_data: {}
+  backups: {}

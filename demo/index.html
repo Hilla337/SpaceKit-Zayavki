@@ -96,6 +96,7 @@ h2{font-size:12px;text-transform:uppercase;letter-spacing:.7px;color:var(--mute)
 .tag.ok{background:var(--oks);color:var(--ok)}
 .tag.warn{background:var(--warns);color:var(--warn)}
 .tag.acc{background:var(--accs);color:var(--acc2)}
+.tag.bad{background:var(--bads,#f6e0dc);color:var(--bad)}
 .tabs{display:flex;gap:4px;flex-wrap:wrap;margin-bottom:12px}
 .tabs button{border:0;background:none;padding:7px 11px;border-radius:6px;cursor:pointer;color:var(--mute);font-weight:400;transition:background .2s,color .2s}
 .tabs button:hover{color:var(--ink)}
@@ -277,6 +278,13 @@ a.btn.acc{color:#fff}
 .chat-down span{position:absolute;top:-6px;right:-4px;min-width:18px;height:18px;padding:0 5px;border-radius:9px;background:var(--acc);color:#fff;font-size:11px;font-weight:500;display:grid;place-items:center}
 @media(prefers-reduced-motion:reduce){.msg.new,.day{animation:none}}
 .msg img.ph.still{animation:none}
+.crm-bar{height:6px;background:var(--card2);border-radius:3px;margin-top:4px;overflow:hidden}
+.crm-bar i{display:block;height:100%;background:var(--acc);border-radius:3px;transition:width .6s ease}
+.crm-help{margin-bottom:8px}
+.crm-help summary{cursor:pointer;list-style:none;padding:2px 0}
+.crm-help summary::-webkit-details-marker{display:none}
+.crm-help ol{margin:10px 0 2px;padding-left:20px;line-height:1.5}
+.crm-help li{margin-bottom:6px}
 
 body{min-height:100vh}
 .demo-chip{position:fixed;right:max(12px,env(safe-area-inset-right,0px));bottom:max(12px,env(safe-area-inset-bottom,0px));z-index:65;display:flex;gap:6px;align-items:center;background:var(--card);border:1px solid var(--line);border-radius:14px;padding:6px 8px;box-shadow:var(--shadow);font-size:12px;color:var(--mute)}
@@ -310,7 +318,7 @@ var SKMatch = (() => {
   var __toCommonJS = (mod) => __copyProps(__defProp({}, "__esModule", { value: true }), mod);
   var __publicField = (obj, key2, value) => __defNormalProp(obj, typeof key2 !== "symbol" ? key2 + "" : key2, value);
 
-  // server/src/matcher.ts
+  // src/matcher.ts
   var matcher_exports = {};
   __export(matcher_exports, {
     CatalogIndex: () => CatalogIndex,
@@ -843,7 +851,7 @@ function matchIndex() {
     var items = D.items.filter(function (i) { return i.requestId === r.id; });
     var o = r.objectId ? byId(D.objects, r.objectId) : null;
     var out = {
-      id: r.id, status: r.status, companyId: c.id, companyName: c.name, managerId: c.managerId, changeComment: r.change,
+      id: r.id, status: r.status, companyId: c.id, companyName: c.name, managerId: c.managerId, changeComment: r.change, wantDate: r.wantDate || null, wantWindow: r.wantWindow || null,
       createdAt: r.createdAt, updatedAt: r.updatedAt, object: o, items: items.map(function (i) { return presentItem(i, staff, prices); }),
       shipments: D.ships.filter(function (s) { return s.requestId === r.id; }).map(function (s) { return { number: s.number, at: s.at, itemIds: s.itemIds }; }),
       history: D.hist.filter(function (h) { return h.requestId === r.id && (staff || !/НДС/.test(h.text)); }).map(function (h) { return { text: h.text, at: h.at }; }),
@@ -865,6 +873,52 @@ function matchIndex() {
       attachment: !del && a ? { id: a.id, kind: a.kind, mime: a.mime, name: a.name, size: a.size, durationMs: a.durationMs } : null,
       reactions: del ? [] : Object.keys(rx).map(function (k) { return rx[k]; }),
     };
+  }
+
+  // ---------- сводка (упрощённо, как на сервере в routes-stats.ts) ----------
+  var STUCK_H = { new: 2, work: 24, confirm: 48, assembly: 72 };
+  function demoStats(q, u) {
+    if (u.status !== 'approved' || (u.role !== 'admin' && u.role !== 'manager')) throw E(403, 'forbidden');
+    var t = new Date(Date.now() + 3 * 3600000).toISOString().slice(0, 10), DAYMS = 86400000;
+    var from = q.query.get('from') || t.slice(0, 8) + '01', to = q.query.get('to') || t;
+    var days = Math.round((Date.parse(to) - Date.parse(from)) / DAYMS) + 1;
+    var prevTo = new Date(Date.parse(from) - DAYMS).toISOString().slice(0, 10), prevFrom = new Date(Date.parse(from) - days * DAYMS).toISOString().slice(0, 10);
+    var mid = u.role === 'manager' ? u.id : q.query.get('manager') ? Number(q.query.get('manager')) : null;
+    var reqs = D.requests.filter(function (r) { return mid === null || company(r.companyId).managerId === mid; });
+    var inR = function (iso, f, tt) { if (!iso) return false; var d = new Date(new Date(iso).getTime() + 3 * 3600000).toISOString().slice(0, 10); return d >= f && d <= tt; };
+    var sum = function (r) { return D.items.filter(function (i) { return i.requestId === r.id; }).reduce(function (a, i) { return a + (i.price || 0) * i.qty; }, 0); };
+    var conf = function (r) { return r.confirmedAt || (['assembly', 'partial', 'shipped'].indexOf(r.status) >= 0 ? r.updatedAt : null); };
+    var money = function (f, tt) { var l = reqs.filter(function (r) { return r.status !== 'cancelled' && inR(conf(r), f, tt); }); var s = Math.round(l.reduce(function (a, r) { return a + sum(r); }, 0)); return { count: l.length, sum: s, avg: l.length ? Math.round(s / l.length) : null }; };
+    var med = function (l) { if (!l.length) return null; l = l.slice().sort(function (a, b) { return a - b; }); var k = l.length >> 1; return l.length % 2 ? l[k] : (l[k - 1] + l[k]) / 2; };
+    var created = reqs.filter(function (r) { return inR(r.createdAt, from, to); });
+    var ans = function (r) { return r.answeredAt || (r.status !== 'new' && r.status !== 'cancelled' ? new Date(new Date(r.createdAt).getTime() + (12 + r.id % 40) * 60000).toISOString() : null); };
+    var resp = function (l) { return l.filter(ans).map(function (r) { return (new Date(ans(r)) - new Date(r.createdAt)) / 60000; }); };
+    var rp = resp(created);
+    var stuck = reqs.filter(function (r) { var h = STUCK_H[r.status]; return h && (Date.now() - new Date(r.statusAt || r.updatedAt).getTime()) / 3600000 > h; }).map(function (r) {
+      var c = company(r.companyId), mg = c.managerId ? user(c.managerId) : null;
+      return { id: r.id, status: r.status, company: c.name, manager: mg ? mg.name : null, hours: Math.floor((Date.now() - new Date(r.statusAt || r.updatedAt).getTime()) / 3600000), sum: Math.round(sum(r)) };
+    });
+    var pipe = ['new', 'work', 'confirm', 'assembly', 'partial'].map(function (st) { var l = reqs.filter(function (r) { return r.status === st; }); return { status: st, count: l.length, sum: Math.round(l.reduce(function (a, r) { return a + sum(r); }, 0)) }; });
+    var sleeping = D.companies.filter(function (c) { return c.status === 'approved' && (mid === null || c.managerId === mid); }).map(function (c) {
+      var l = D.requests.filter(function (r) { return r.companyId === c.id && r.status !== 'cancelled'; }); if (!l.length) return null;
+      var last = l.reduce(function (a, r) { return r.createdAt > a ? r.createdAt : a; }, ''), dd = Math.floor((Date.now() - new Date(last)) / DAYMS);
+      var mg = c.managerId ? user(c.managerId) : null;
+      return dd > 30 ? { id: c.id, name: c.name, manager: mg ? mg.name : null, last: last, days: dd, orders: l.length, total: Math.round(l.reduce(function (a, r) { return a + sum(r); }, 0)) } : null;
+    }).filter(Boolean);
+    var out = { from: from, to: to, prevFrom: prevFrom, prevTo: prevTo, managerId: mid, money: money(from, to), prev: money(prevFrom, prevTo),
+      shipped: Math.round(D.ships.filter(function (s) { return inR(s.at, from, to) && reqs.some(function (r) { return r.id === s.requestId; }); }).reduce(function (a, s) { return a + s.itemIds.reduce(function (b, id) { var i = byId(D.items, id); return b + (i ? (i.price || 0) * i.qty : 0); }, 0); }, 0)),
+      pipeline: pipe, funnel: { created: created.length, sent: created.filter(function (r) { return r.sentAt || ['confirm', 'assembly', 'partial', 'shipped'].indexOf(r.status) >= 0; }).length,
+        confirmed: created.filter(function (r) { return conf(r); }).length, shipped: created.filter(function (r) { return r.status === 'shipped'; }).length, cancelled: created.filter(function (r) { return r.status === 'cancelled'; }).length },
+      response: { medianMin: rp.length ? Math.round(med(rp)) : null, within30: rp.length ? Math.round(rp.filter(function (x) { return x <= 30; }).length / rp.length * 100) : null, waiting: created.filter(function (r) { return r.status === 'new' && !ans(r); }).length },
+      cycleDays: null, stuck: stuck, sleeping: sleeping, stuckHours: STUCK_H, sleepDays: 30 };
+    if (u.role === 'admin' && mid === null) out.managers = D.users.filter(function (x) { return x.role === 'manager'; }).map(function (x) {
+      var mine = D.requests.filter(function (r) { return company(r.companyId).managerId === x.id; });
+      var cf = mine.filter(function (r) { return r.status !== 'cancelled' && inR(conf(r), from, to); }), s = Math.round(cf.reduce(function (a, r) { return a + sum(r); }, 0));
+      var rm = resp(mine.filter(function (r) { return inR(r.createdAt, from, to); }));
+      return { id: x.id, name: x.name, clients: D.companies.filter(function (c) { return c.managerId === x.id; }).length, created: mine.filter(function (r) { return inR(r.createdAt, from, to); }).length,
+        confirmed: cf.length, sum: s, avg: cf.length ? Math.round(s / cf.length) : null, responseMin: rm.length ? Math.round(med(rm)) : null, stuck: stuck.filter(function (y) { return y.manager === x.name; }).length };
+    });
+    return out;
   }
 
   // ---------- маршруты ----------
@@ -945,7 +999,8 @@ function matchIndex() {
         if (['грузовой', 'пассажирский', 'нет'].indexOf(o.lift) < 0) throw E(422, 'bad_lift');
         objId = ++D.seq.object; D.objects.push(Object.assign({ id: objId, companyId: u.companyId }, o));
       }
-      var c = company(u.companyId), r = { id: ++D.seq.request, companyId: u.companyId, createdBy: u.id, objectId: objId, status: 'new', createdAt: now(), updatedAt: now(), change: null, vat: c.vat, msOrder: null };
+      var c = company(u.companyId), r = { id: ++D.seq.request, companyId: u.companyId, createdBy: u.id, objectId: objId, status: 'new', createdAt: now(), updatedAt: now(), change: null, vat: c.vat, msOrder: null,
+        wantDate: b.wantDate || null, wantWindow: b.wantDate ? (b.wantWindow || 'в течение дня') : null };
       D.requests.push(r);
       b.items.forEach(function (it) {
         var sku = it.skuId ? byId(D.catalog, it.skuId) : it.store && it.code ? D.catalog.filter(function (x) { return x.store === it.store && x.code === it.code; })[0] : null, auto = false;
@@ -956,6 +1011,24 @@ function matchIndex() {
       return { id: r.id };
     }],
     ['GET', /^\/requests\/(\d+)$/, function (q, u, m) { var r = byId(D.requests, Number(m[1])); if (!r || !canViewRequest(u, r)) throw E(404, 'not_found'); return presentRequest(u, r); }],
+    ['PUT', /^\/requests\/(\d+)\/want$/, function (q, u, m) {
+      var r = byId(D.requests, Number(m[1])); if (!r || !canViewRequest(u, r)) throw E(404, 'not_found');
+      if (!(u.role === 'customer' || owner(u, r))) throw E(403, 'forbidden');
+      if (r.status === 'shipped' || r.status === 'cancelled') throw E(409, 'closed');
+      r.wantDate = q.body.date || null; r.wantWindow = r.wantDate ? (q.body.window || 'в течение дня') : null;
+      var label = r.wantDate ? r.wantDate.slice(8, 10) + '.' + r.wantDate.slice(5, 7) + ', ' + r.wantWindow : 'не указано';
+      hist(r, u, ': желаемая доставка ' + label);
+      notify((u.role === 'customer' ? staffOf(r.companyId) : customersOf(r.companyId)).filter(function (x) { return x !== u.id; }), r.id, 'Заявка №' + r.id + ': желаемая доставка ' + label);
+      return { ok: true, wantDate: r.wantDate, wantWindow: r.wantWindow };
+    }],
+    ['GET', /^\/requests\/(\d+)\/repeat$/, function (q, u, m) {
+      var r = byId(D.requests, Number(m[1])); if (!r || u.role !== 'customer' || !canViewRequest(u, r)) throw E(404, 'not_found');
+      return { objectId: r.objectId, items: D.items.filter(function (i) { return i.requestId === r.id; }).map(function (i) {
+        var sku = i.skuId ? byId(D.catalog, i.skuId) : null;
+        return sku ? { name: sku.name, qty: i.qty, unit: i.unit || 'шт', skuId: sku.id } : { name: i.name, qty: i.qty, unit: i.unit || 'шт' };
+      }) };
+    }],
+    ['GET', /^\/stats\/sales$/, function (q, u) { return demoStats(q, u); }],
     ['PATCH', /^\/requests\/(\d+)$/, function (q, u, m) {
       var r = byId(D.requests, Number(m[1])); if (!r || !canViewRequest(u, r)) throw E(404, 'not_found');
       if (!owner(u, r)) throw E(403, 'forbidden');
@@ -974,6 +1047,11 @@ function matchIndex() {
       if (to === 'confirm' && items.some(function (i) { return !i.skuId || !i.price; })) throw E(409, 'unpriced_items');
       if (to === 'confirm' && !company(r.companyId).ms) throw E(409, 'no_counterparty');
       if (to === 'assembly') r.msOrder = '0' + (++D.seq.ship); // в настоящем приложении — заказ в МойСклад
+      // Для сводки (на сервере это журнал статусов).
+      if (r.status === 'new' && to !== 'cancelled' && !r.answeredAt) r.answeredAt = now();
+      if (to === 'confirm' && !r.sentAt) r.sentAt = now();
+      if (to === 'assembly' && !r.confirmedAt) r.confirmedAt = now();
+      r.statusAt = now();
       r.status = to; r.updatedAt = now(); r.change = to === 'new' ? comment : to === 'work' ? null : r.change;
       hist(r, u, LABEL[to] + (comment ? ': ' + comment : ''));
       var cust = customersOf(r.companyId).filter(function (x) { return x !== u.id; }), staff = staffOf(r.companyId).filter(function (x) { return x !== u.id; });
@@ -1365,6 +1443,7 @@ var CO_ST = { pending: 'ждёт подтверждения', approved: 'под�
 var ROLE = { customer: 'Заказчик', manager: 'Менеджер', picker: 'Сборщик', admin: 'Админ' };
 var UNITS = ['шт', 'м²', 'м', 'уп', 'меш', 'кг', 'л', 'рул', 'лист', 'пар', 'компл'];
 var LIFT = ['грузовой', 'пассажирский', 'нет'];
+var WINDOWS = ['в течение дня', '9:00–12:00', '12:00–15:00', '15:00–18:00'];
 var OBJ_F = [
   ['jk', 'Название ЖК', 0], ['street', 'Улица', 1], ['house', 'Дом', 1], ['entrance', 'Подъезд', 0], ['floor', 'Этаж', 1], ['apt', 'Квартира', 1],
   ['height', 'Ограничение по высоте', 0], ['lift', 'Лифт', 1], ['resp', 'Ответственное лицо', 1], ['respPhone', 'Телефон ответственного', 1],
@@ -1656,6 +1735,7 @@ function route() {
   var h = location.hash.replace(/^#/, '') || '/';
   var m;
   if (S.me.status !== 'approved') return viewPending();
+  if (window.CRM && CRM.route(h)) return;
   if (window.LG && LG.route(h)) return;
   if ((m = h.match(/^\/r\/(\d+)$/))) return viewRequest(Number(m[1]));
   if (h === '/new' && S.me.role === 'customer') return viewNew();
@@ -1679,6 +1759,7 @@ function renderTop() {
     var nav = me.role === 'driver' || me.role === 'logist' ? [] : [['#/', me.role === 'picker' ? 'Сборка' : 'Заявки']];
     if (me.role === 'customer') nav.push(['#/new', 'Новая заявка']);
     if (isStaff()) nav.push(['#/companies', 'Клиенты']);
+    if (window.CRM) nav = nav.concat(CRM.nav(me));
     if (window.LG) nav = nav.concat(LG.nav(me));
     h += '<div class="nav">' + nav.map(function (n) { return '<button data-go="' + n[0] + '" class="' + (cur === n[0] || (n[0] !== '#/' && cur.indexOf(n[0] + '/') === 0) ? 'on' : '') + '">' + n[1] + '</button>'; }).join('') + '</div>';
   }
@@ -1770,7 +1851,7 @@ function fillPushBox() { var b = $('pushBox'); if (b) pushState().then(function 
 function viewSettings() {
   $('app').innerHTML = '<div class="wrap"><h1>Настройки</h1><div class="card"><div class="b">' + esc(S.me.name) + '</div><div class="s">' + esc(ROLE[S.me.role]) + '</div><div id="pushBox"></div>' +
     (S.me.role === 'customer' && S.me.smsAvailable ? '<label class="chk' + (S.me.smsEnabled ? ' on' : '') + '" data-act="toggleSms" style="margin-top:12px"><div class="box">' + (S.me.smsEnabled ? ic('check') : '') + '</div><div>SMS о заявках<div class="xs">Подтверждение, отгрузка, отмена. Уведомления в приложении остаются всегда</div></div></label>' : '') +
-    '<div class="btns"><button class="btn" data-act="changePass">' + ic('key') + 'Сменить пароль</button><button class="btn bad" data-act="logout">' + ic('logout') + 'Выйти</button></div></div></div>';
+    '<div class="btns"><button class="btn" data-go="#/help">Как пользоваться</button><button class="btn" data-act="changePass">' + ic('key') + 'Сменить пароль</button><button class="btn bad" data-act="logout">' + ic('logout') + 'Выйти</button></div></div></div>';
   fillPushBox();
 }
 
@@ -1809,7 +1890,14 @@ function pushNudge() {
 // ---------- новая заявка (заказчик) ----------
 // В списках выбора нет «не выбрано»: сразу стоит первое допустимое значение.
 var OBJ_SELECT = { lift: LIFT, parking: ['есть', 'нет'], pass: ['нужен', 'не нужен'] };
-function newDraft() { return { objectId: null, obj: { lift: LIFT[0], parking: OBJ_SELECT.parking[0], pass: OBJ_SELECT.pass[0] }, items: [] }; }
+// Желаемая доставка по умолчанию — завтра (с субботы и воскресенья — понедельник).
+function nextWorkDay() { var d = new Date(Date.now() + 3 * 3600000 + 86400000); while (d.getUTCDay() === 0 || d.getUTCDay() === 6) d = new Date(d.getTime() + 86400000); return d.toISOString().slice(0, 10); }
+function dmShort(d) { return d ? d.slice(8, 10) + '.' + d.slice(5, 7) : ''; }
+function newDraft() { return { objectId: null, obj: { lift: LIFT[0], parking: OBJ_SELECT.parking[0], pass: OBJ_SELECT.pass[0] }, items: [], wantDate: nextWorkDay(), wantWindow: WINDOWS[0] }; }
+function wantFields(date, win, attr) {
+  return '<div class="f"><label>Дата</label><input type="date" ' + attr + '="date" min="' + new Date(Date.now() + 3 * 3600000).toISOString().slice(0, 10) + '" value="' + esc(date || '') + '"></div>' +
+    '<div class="f"><label>Время</label><select ' + attr + '="window">' + WINDOWS.map(function (w) { return '<option' + (win === w ? ' selected' : '') + '>' + w + '</option>'; }).join('') + '</select></div>';
+}
 function viewNew() {
   if (!S.draft) S.draft = newDraft();
   api('GET', '/objects').then(function (objs) { S.objects = objs; renderNew(); }).catch(fail);
@@ -1843,6 +1931,7 @@ function renderNew() {
       return '<div class="f">' + lab + '<input data-obj="' + k + '" value="' + esc(v) + '"></div>';
     }).join('') + '</div></div>';
   }
+  h += '<h2>Когда привезти</h2><div class="card"><div class="grid">' + wantFields(d.wantDate, d.wantWindow, 'data-want') + '</div><div class="xs" style="margin-top:6px">Это пожелание: точное время доставки согласует логист</div></div>';
   h += '<div class="btns"><button class="btn pri full" data-act="submitNew">Отправить заявку</button></div></div>';
   $('app').innerHTML = h;
 }
@@ -2028,6 +2117,7 @@ function submitNew() {
   });
   if (!items.length) { toast('Добавьте товары: найдите их в каталоге или загрузите смету', true); var cc = $('custCat'); if (cc) cc.focus(); return; }
   var body = { items: items };
+  if (d.wantDate) { body.wantDate = d.wantDate; body.wantWindow = d.wantWindow || WINDOWS[0]; }
   if (d.objectId) body.objectId = d.objectId;
   else {
     var o = {};
@@ -2039,6 +2129,7 @@ function submitNew() {
 
 // ---------- карточка заявки ----------
 function viewRequest(id) {
+  S.wantOpen = false;
   api('GET', '/requests/' + id).then(function (r) { S.req = r; S.sel = {}; S.chat = null; S.chatDraft = ''; if (S.rec) stopRec(false); renderRequest(); loadChat(true); }).catch(function (e) { $('app').innerHTML = '<div class="wrap"><div class="empty">' + esc(e.message) + '</div></div>'; });
 }
 function reloadReq() { return api('GET', '/requests/' + S.req.id).then(function (r) { S.req = r; renderRequest(); }); }
@@ -2080,6 +2171,7 @@ function renderRequest() {
   if (role === 'customer') {
     if (r.status === 'confirm') { a.push(btn('pri', 'Подтвердить', 'status', 'assembly')); a.push(btn('', 'Попросить изменить', 'askChange')); }
     if (['new', 'work', 'confirm'].indexOf(r.status) >= 0) a.push(btn('bad', 'Отменить заявку', 'cancel'));
+    a.push(btn('', 'Повторить заказ', 'repeat'));
   }
   if (own) {
     if (r.status === 'new') a.push(btn('pri', 'Взять в работу', 'status', 'work'));
@@ -2098,6 +2190,12 @@ function renderRequest() {
 
   // отгрузки и история
   if (r.shipments && r.shipments.length) h += '<h2>Отгрузки</h2><div class="card">' + r.shipments.map(function (s) { return '<div class="row"><b>' + esc(s.number) + '</b><span class="sp s">' + s.itemIds.length + ' поз.</span><span class="xs">' + when(s.at) + '</span></div>'; }).join('') + '</div>';
+  var wantEdit = r.status !== 'shipped' && r.status !== 'cancelled' && (role === 'customer' || own || role === 'logist' || role === 'picker');
+  if (r.wantDate || wantEdit) {
+    h += '<h2>Желаемая доставка</h2><div class="card">' + (r.wantDate ? '<div class="row"><b class="sp">' + dmShort(r.wantDate) + ', ' + esc(r.wantWindow || '') + '</b>' : '<div class="row"><span class="sp s">Не указана</span>') +
+      (wantEdit ? '<button class="btn sm" data-act="wantEdit">Изменить</button>' : '') + '</div>' +
+      (S.wantOpen ? '<div class="grid" style="margin-top:8px">' + wantFields(r.wantDate || nextWorkDay(), r.wantWindow || WINDOWS[0], 'data-want-r') + '</div><div class="btns"><button class="btn pri sm" data-act="wantSave">Сохранить</button>' + (r.wantDate ? '<button class="btn sm" data-act="wantClear">Убрать дату</button>' : '') + '</div>' : '') + '</div>';
+  }
   if (r.object) h += '<h2>Объект</h2><div class="card">' + OBJ_F.filter(function (f) { return r.object[f[0]]; }).map(function (f) { return '<div class="row s"><span style="min-width:170px">' + f[1] + '</span><span class="sp" style="color:var(--ink)">' + esc(r.object[f[0]]) + '</span></div>'; }).join('') + '</div>';
   if (r.history && r.history.length) h += '<h2>История</h2><div class="hist">' + r.history.map(function (x) { return '<div><b>' + when(x.at) + '</b><span>' + esc(x.text) + '</span></div>'; }).join('') + '</div>';
   h += '</div><div>';
@@ -2707,6 +2805,16 @@ document.addEventListener('click', function (ev) {
     case 'delItem': S.draft.items.splice(Number(el.getAttribute('data-i')), 1); return renderNew();
     case 'submitNew': return submitNew();
     case 'status': return api('POST', '/requests/' + r.id + '/status', { to: arg }).then(function () { toast(arg === 'assembly' ? 'Заявка подтверждена и передана на сборку' : arg === 'confirm' ? 'Отправлено заказчику на подтверждение' : 'Готово'); return reloadReq(); }).catch(fail);
+    case 'wantEdit': S.wantOpen = !S.wantOpen; return renderRequest();
+    case 'wantSave': case 'wantClear': {
+      var wd = document.querySelector('[data-want-r="date"]'), ww = document.querySelector('[data-want-r="window"]');
+      var body = act === 'wantClear' ? { date: null } : { date: wd && wd.value ? wd.value : null, window: ww ? ww.value : WINDOWS[0] };
+      return api('PUT', '/requests/' + r.id + '/want', body).then(function () { S.wantOpen = false; toast(body.date ? 'Желаемая доставка: ' + dmShort(body.date) + ', ' + body.window : 'Дата доставки убрана'); return reloadReq(); }).catch(fail);
+    }
+    case 'repeat': return api('GET', '/requests/' + r.id + '/repeat').then(function (d) {
+      var dr = newDraft(); dr.objectId = d.objectId; dr.items = d.items; S.draft = dr;
+      toast('Позиции заявки №' + r.id + ' перенесены в новую заявку. Проверьте количество и отправьте'); go('#/new');
+    }).catch(fail);
     case 'askChange': {
       return ask('Что изменить в заявке?', { input: 'Например: убрать грунтовку, добавить 5 мешков Ротбанда', ok: 'Отправить менеджеру' }).then(function (c) {
         if (!c) return;
@@ -2738,6 +2846,7 @@ document.addEventListener('click', function (ev) {
 document.addEventListener('change', function (ev) {
   var el = ev.target;
   if (el.hasAttribute('data-obj')) { S.draft.obj[el.getAttribute('data-obj')] = el.value; return; }
+  if (el.hasAttribute('data-want')) { S.draft[el.getAttribute('data-want') === 'date' ? 'wantDate' : 'wantWindow'] = el.value; return; }
   if (el.hasAttribute('data-item') && el.hasAttribute('data-k')) { var it = S.draft.items[Number(el.getAttribute('data-item'))]; it[el.getAttribute('data-k')] = el.value; return; }
   if (el.hasAttribute('data-price')) {
     var v = el.value.trim(); if (v === '') return;
@@ -2773,6 +2882,176 @@ document.addEventListener('keydown', function (ev) {
 });
 
 route();
+
+</script>
+<script>
+/* SpaceKit · Заявки — сводка руководителя и менеджера, памятка по должностям.
+   Подключается после app.js и пользуется его помощниками (api, esc, ic, toast, money, when, S …). */
+'use strict';
+
+var CRM = (function () {
+  var C = { period: 'month', manager: '' };
+  var PERIODS = [['month', 'Этот месяц'], ['prev', 'Прошлый месяц'], ['week', '7 дней'], ['quarter', '90 дней'], ['year', 'С начала года']];
+  var PIPE = ['new', 'work', 'confirm', 'assembly', 'partial'];
+
+  function today() { return new Date(Date.now() + 3 * 3600000).toISOString().slice(0, 10); }
+  function addDays(d, n) { return new Date(new Date(d + 'T00:00:00Z').getTime() + n * 86400000).toISOString().slice(0, 10); }
+  function dm(d) { return d.slice(8, 10) + '.' + d.slice(5, 7); }
+  function range(p) {
+    var t = today();
+    if (p === 'prev') { var first = t.slice(0, 8) + '01', end = addDays(first, -1); return [end.slice(0, 8) + '01', end]; }
+    if (p === 'week') return [addDays(t, -6), t];
+    if (p === 'quarter') return [addDays(t, -89), t];
+    if (p === 'year') return [t.slice(0, 5) + '01-01', t];
+    return [t.slice(0, 8) + '01', t];
+  }
+  function kpi(label, v, sub, cls) { return '<div class="card lg-kpi' + (cls ? ' ' + cls : '') + '"><div class="xs">' + label + '</div><div class="lg-kv">' + v + '</div>' + (sub ? '<div class="xs">' + sub + '</div>' : '') + '</div>'; }
+  function delta(cur, prev) {
+    if (!prev) return cur ? 'в прошлом периоде 0' : '';
+    var p = Math.round(((cur - prev) / prev) * 100);
+    return '<span style="color:var(--' + (p >= 0 ? 'ok' : 'bad') + ')">' + (p >= 0 ? '+' : '') + p + '%</span> к прошлому периоду';
+  }
+  function mins(m) { if (m == null) return '—'; if (m < 60) return m + ' мин'; var h = m / 60; return h < 48 ? (Math.round(h * 10) / 10).toLocaleString('ru-RU') + ' ч' : Math.round(h / 24) + ' дн'; }
+  function hours(h) { return h < 48 ? h + ' ч' : Math.floor(h / 24) + ' дн'; }
+  function pct(a, b) { return b ? Math.round((a / b) * 100) + '%' : '—'; }
+  function loading() { $('app').innerHTML = '<div class="wrap wide loading"><div class="skel"></div><div class="skel"></div><div class="skel"></div></div>'; }
+
+  function viewStats() {
+    loading();
+    var r = range(C.period), q = '/stats/sales?from=' + r[0] + '&to=' + r[1] + (C.manager ? '&manager=' + C.manager : '');
+    var mg = S.me.role === 'admin' && !S.managers ? api('GET', '/staff/managers').then(function (l) { S.managers = l; }).catch(function () {}) : Promise.resolve();
+    Promise.all([api('GET', q), mg]).then(function (x) { render(x[0]); }).catch(fail);
+  }
+
+  function render(d) {
+    var admin = S.me.role === 'admin', m = d.money, f = d.funnel;
+    var h = '<div class="wrap wide"><div class="row" style="flex-wrap:wrap;gap:8px"><h1 class="sp">Сводка' + (admin ? '' : ' по моим клиентам') + '</h1>' +
+      '<select class="inp" style="width:auto" data-crm="period">' + PERIODS.map(function (p) { return '<option value="' + p[0] + '"' + (C.period === p[0] ? ' selected' : '') + '>' + p[1] + '</option>'; }).join('') + '</select>' +
+      (admin ? '<select class="inp" style="width:auto" data-crm="manager"><option value="">Все менеджеры</option>' + (S.managers || []).map(function (x) { return '<option value="' + x.id + '"' + (String(C.manager) === String(x.id) ? ' selected' : '') + '>' + esc(x.name) + '</option>'; }).join('') + '</select>' : '') + '</div>' +
+      '<p class="xs" style="margin-top:4px">' + dm(d.from) + '–' + dm(d.to) + '. Подтверждённые заявки: заказчик подтвердил или менеджер согласовал, без отменённых. Сравнение с ' + dm(d.prevFrom) + '–' + dm(d.prevTo) + '.</p>';
+
+    h += '<h2>Деньги</h2><div class="lg-kpis">' +
+      kpi('Подтверждено заявок на', money(m.sum), delta(m.sum, d.prev.sum), m.sum ? 'ok' : '') +
+      kpi('Подтверждённых заявок', m.count, delta(m.count, d.prev.count)) +
+      kpi('Средний чек', m.avg != null ? money(m.avg) : '—', d.prev.avg != null ? 'было ' + money(d.prev.avg) : '') +
+      kpi('Отгружено на', money(d.shipped)) + '</div>';
+
+    var pipeSum = d.pipeline.reduce(function (a, p) { return a + p.sum; }, 0);
+    h += '<h2>В работе сейчас</h2><div class="lg-kpis">' + PIPE.map(function (s) {
+      var p = d.pipeline.filter(function (x) { return x.status === s; })[0] || { count: 0, sum: 0 };
+      return kpi(ST[s], p.count, p.sum ? money(p.sum) : '');
+    }).join('') + kpi('Всего в работе', money(pipeSum)) + '</div>';
+
+    h += '<h2>Воронка заявок за период</h2><div class="card">' + funnelRow('Создано', f.created, f.created) + funnelRow('Отправлено на подтверждение', f.sent, f.created) +
+      funnelRow('Подтверждено', f.confirmed, f.created) + funnelRow('Отгружено полностью', f.shipped, f.created) + funnelRow('Отменено', f.cancelled, f.created, true) + '</div>';
+
+    var rp = d.response;
+    h += '<h2>Скорость</h2><div class="lg-kpis">' +
+      kpi('Первый ответ менеджера', mins(rp.medianMin), 'медиана: взял в работу или написал', rp.medianMin != null && rp.medianMin > 30 ? 'warn' : '') +
+      kpi('Ответили за 30 минут', rp.within30 != null ? rp.within30 + '%' : '—', 'считается и ночное время') +
+      kpi('Ждут ответа', rp.waiting, '', rp.waiting ? 'warn' : 'ok') +
+      kpi('От заявки до отгрузки', d.cycleDays != null ? String(d.cycleDays).replace('.', ',') + ' дн' : '—', 'медиана') + '</div>';
+
+    h += '<h2>Зависшие заявки</h2><p class="xs">Новая дольше ' + d.stuckHours.new + ' ч без ответа, в работе дольше ' + d.stuckHours.work + ' ч, на подтверждении дольше ' + d.stuckHours.confirm + ' ч, на сборке дольше ' + d.stuckHours.assembly + ' ч. Менеджеру приходит напоминание (днём).</p>';
+    h += d.stuck.length ? '<div class="list">' + d.stuck.map(function (s) {
+      return '<div class="card" data-go="#/r/' + s.id + '"><div class="row"><b class="sp">№' + s.id + ' · ' + esc(s.company) + '</b>' + pill(s.status) + '<span class="tag warn">' + hours(s.hours) + '</span></div>' +
+        '<div class="xs">' + (admin ? esc(s.manager || 'клиента никто не ведёт') + ' · ' : '') + (s.sum ? money(s.sum) : 'без цен') + '</div></div>';
+    }).join('') + '</div>' : '<div class="empty">Зависших нет</div>';
+
+    if (d.managers) {
+      h += '<h2>Менеджеры</h2><div class="card" style="overflow-x:auto"><table><tr><th>Менеджер</th><th class="num">Клиентов</th><th class="num">Заявок</th><th class="num">Подтверждено</th><th class="num">Сумма</th><th class="num">Средний чек</th><th class="num">Ответ</th><th class="num">Зависло</th></tr>' +
+        d.managers.map(function (x) {
+          return '<tr data-crm-mgr="' + x.id + '" style="cursor:pointer"><td>' + esc(x.name) + '</td><td class="num">' + x.clients + '</td><td class="num">' + x.created + '</td><td class="num">' + x.confirmed + '</td><td class="num"><b>' + money(x.sum) + '</b></td><td class="num">' + (x.avg != null ? money(x.avg) : '—') + '</td><td class="num">' + mins(x.responseMin) + '</td><td class="num">' + (x.stuck ? '<span class="tag warn">' + x.stuck + '</span>' : '0') + '</td></tr>';
+        }).join('') + '</table></div>';
+    }
+
+    h += '<h2>Давно не заказывали</h2><p class="xs">Больше ' + d.sleepDays + ' дней без новых заявок. Позвоните: возможно, ушли к другому поставщику.</p>';
+    h += d.sleeping.length ? '<div class="card" style="overflow-x:auto"><table><tr><th>Клиент</th>' + (admin ? '<th>Менеджер</th>' : '') + '<th>Последняя заявка</th><th class="num">Заявок</th><th class="num">На сумму</th></tr>' + d.sleeping.map(function (c) {
+      return '<tr><td>' + esc(c.name) + '</td>' + (admin ? '<td>' + esc(c.manager || '—') + '</td>' : '') + '<td>' + when(c.last) + ' · ' + c.days + ' дн. назад</td><td class="num">' + c.orders + '</td><td class="num">' + money(c.total) + '</td></tr>';
+    }).join('') + '</table></div>' : '<div class="empty">Все клиенты заказывали недавно</div>';
+
+    if (window.LG) h += '<div class="btns"><button class="btn sm" data-go="#/debts">Долги заказчиков</button>' + (admin ? '<button class="btn sm" data-go="#/log/panel">Панель логистики</button>' : '') + '</div>';
+    $('app').innerHTML = h + '</div>';
+  }
+  function funnelRow(label, n, all, bad) {
+    var w = all && n ? Math.max(2, Math.round((n / all) * 100)) : 0;
+    return '<div style="padding:5px 0"><div class="row"><span class="sp">' + label + '</span><b>' + n + '</b><span class="xs" style="min-width:44px;text-align:right">' + pct(n, all) + '</span></div>' +
+      '<div class="crm-bar"><i style="width:' + w + '%' + (bad ? ';background:var(--bad)' : '') + '"></i></div></div>';
+  }
+
+  document.addEventListener('change', function (ev) {
+    var k = ev.target.getAttribute && ev.target.getAttribute('data-crm');
+    if (!k) return;
+    C[k] = ev.target.value;
+    viewStats();
+  });
+  document.addEventListener('click', function (ev) {
+    var t = ev.target.closest && ev.target.closest('[data-crm-mgr]');
+    if (!t) return;
+    C.manager = t.getAttribute('data-crm-mgr');
+    viewStats();
+  });
+
+  function nav(me) {
+    return me.role === 'admin' || me.role === 'manager' ? [['#/stats', 'Сводка']] : [];
+  }
+  // ---------- памятка по должностям ----------
+  var HELP = [
+    ['customer', 'Заказчик', [
+      '<b>Новая заявка.</b> В поле «Каталог, список, смета, фото или ссылка» начните писать название, например «ротбанд», и выберите товар из нашего каталога. Можно вставить список строками («Ротбанд 30 кг — 10 шт»), ссылку на товар любого магазина или загрузить файл скрепкой: смету Петровича (.xls), фото списка, PDF.',
+      'Смета Петровича: на сайте Петровича «Сохранить смету» → «Сметы» → смета → «Скачать», полученный файл загрузите скрепкой или перетащите в поле.',
+      'Проверьте количество, выберите объект (или заполните новый), укажите, когда привезти, и нажмите «Отправить заявку».',
+      'Менеджер подберёт товары и цены. Когда заявка станет «На подтверждении», проверьте её и нажмите «Подтвердить» или «Попросить изменить».',
+      'Дальше сборка и доставка: в приложение придут уведомления о выезде машины (с номером и телефоном водителя) и о доставке с фото.',
+      '«Переписка» в заявке: вопросы менеджеру, фото, файлы, голосовые сообщения.',
+      '«Повторить заказ» в любой прошлой заявке переносит её товары в новую: поменяйте количество и отправьте.',
+      '<b>Уведомления на телефон:</b> Настройки → включить уведомления. На iPhone сначала добавьте приложение на экран «Домой» (Поделиться → На экран «Домой») и откройте его оттуда.',
+      'Забыли пароль: на экране входа «Забыли пароль?», одноразовый код даст ваш менеджер.',
+    ]],
+    ['manager', 'Менеджер', [
+      '<b>Заявки.</b> Новая заявка → «Взять в работу». У каждой позиции подберите товар из каталога МойСклад: поиском, кнопкой «Подобрать» у подсказки или проверьте автоподбор («подобрано автоматически, проверьте» → «Верно»). Поставьте цену.',
+      '«Отправить на подтверждение» доступно, когда у всех позиций есть товар и цена, а компания связана с контрагентом МойСклад. Заказчик увидит цены только с этого момента.',
+      'Заказчик подтвердил сам или по телефону («Согласовано с клиентом») → заявка уходит на сборку, в МойСклад создаётся заказ.',
+      '<b>Клиенты:</b> подтвердите новую компанию, свяжите её с контрагентом МойСклад, отметьте «счёт с НДС», если клиент берёт счёт с НДС. Клиента без менеджера можно «Взять клиента».',
+      'Заказчик забыл пароль: «Клиенты» → «Люди и пароли» → код сброса. Отправьте код заказчику в WhatsApp, он действует сутки.',
+      '<b>Сводка:</b> деньги за период, воронка, скорость ответа, зависшие заявки и клиенты, которые давно не заказывали. О зависшей заявке напоминание приходит само (днём).',
+      '<b>Долги:</b> по отгрузкам МойСклад, красный — неделя и больше без оплаты.',
+    ]],
+    ['admin', 'Руководитель (админ)', [
+      'Видит всё, что менеджер, по всем клиентам.',
+      '<b>Сотрудники</b> (в разделе «Клиенты»): добавить сотрудника с должностью, сменить должность, телефон, выдать код сброса пароля.',
+      'Передать клиента другому менеджеру — выбор менеджера в строке клиента. Загрузить список «менеджер;клиент» для автоматического назначения новых клиентов.',
+      '<b>Сводка</b> по всем менеджерам: нажмите строку менеджера, чтобы посмотреть только его клиентов. Панель логистики и долги — оттуда же.',
+    ]],
+    ['logist', 'Логист и кладовщик', [
+      '<b>Логистика → День.</b> Слева заявки, которые ждут доставки; метка с датой — пожелание заказчика (красная — дата прошла). Отметьте заявки и машины → «Распределить по машинам» (порядок объезда посчитается сам) или «Рейс вручную».',
+      'В рейсе: переставить точки, «Лучший порядок», поставить точку на карте (ссылкой из Яндекс Карт), «Пропуск» — готовый текст с машиной и водителем для WhatsApp, «Самовывоз», маршрут в Яндекс Картах и водителю в WhatsApp.',
+      'Отгрузка — в заявке кнопкой «Отгрузить» (или отметить позиции → «Отгрузить выбранные»). Сменой статуса отгрузить нельзя.',
+      '<b>Панель</b> — сегодня и за месяц, <b>Архив</b> — доставки с фото и номерами отгрузок, <b>Деньги</b> — зарплата водителей и наёмные, <b>Машины и водители</b> — водители, машины, ставки, адрес склада. Таблицы можно скачать для Excel.',
+    ]],
+    ['driver', 'Водитель', [
+      '«Мои рейсы» → «Выехал»: заказчики получат уведомление с машиной и вашим телефоном.',
+      'По точке: «Навигатор», «Позвонить», «Приехал», затем «Сдать товар»: фото или видео обязательно, кто принял. Если довезли не всё или не смогли — выберите причину.',
+      'В конце дня «Завершить рейс» и пробег по одометру.',
+    ]],
+  ];
+  function viewHelp() {
+    var r = S.me.role, mine = r === 'picker' ? 'logist' : r;
+    var list = r === 'admin' ? HELP : HELP.filter(function (x) { return x[0] === mine || (r === 'manager' && x[0] === 'customer'); });
+    var h = '<div class="wrap"><h1>Как пользоваться</h1>' + list.map(function (x) {
+      return '<details class="card crm-help"' + (x[0] === mine ? ' open' : '') + '><summary><b>' + x[1] + '</b></summary><ol>' + x[2].map(function (t) { return '<li>' + t + '</li>'; }).join('') + '</ol></details>';
+    }).join('') + '<p class="xs">Вопрос или что-то не работает — напишите руководителю.</p></div>';
+    $('app').innerHTML = h;
+  }
+
+  function route(h) {
+    var r = S.me.role;
+    if (h === '/stats' && (r === 'admin' || r === 'manager')) { viewStats(); return true; }
+    if (h === '/help') { viewHelp(); return true; }
+    return false;
+  }
+  return { route: route, nav: nav };
+})();
 
 </script>
 <script>

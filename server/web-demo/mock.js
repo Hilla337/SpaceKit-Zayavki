@@ -191,7 +191,7 @@ function matchIndex() {
     var items = D.items.filter(function (i) { return i.requestId === r.id; });
     var o = r.objectId ? byId(D.objects, r.objectId) : null;
     var out = {
-      id: r.id, status: r.status, companyId: c.id, companyName: c.name, managerId: c.managerId, changeComment: r.change,
+      id: r.id, status: r.status, companyId: c.id, companyName: c.name, managerId: c.managerId, changeComment: r.change, wantDate: r.wantDate || null, wantWindow: r.wantWindow || null,
       createdAt: r.createdAt, updatedAt: r.updatedAt, object: o, items: items.map(function (i) { return presentItem(i, staff, prices); }),
       shipments: D.ships.filter(function (s) { return s.requestId === r.id; }).map(function (s) { return { number: s.number, at: s.at, itemIds: s.itemIds }; }),
       history: D.hist.filter(function (h) { return h.requestId === r.id && (staff || !/НДС/.test(h.text)); }).map(function (h) { return { text: h.text, at: h.at }; }),
@@ -213,6 +213,52 @@ function matchIndex() {
       attachment: !del && a ? { id: a.id, kind: a.kind, mime: a.mime, name: a.name, size: a.size, durationMs: a.durationMs } : null,
       reactions: del ? [] : Object.keys(rx).map(function (k) { return rx[k]; }),
     };
+  }
+
+  // ---------- сводка (упрощённо, как на сервере в routes-stats.ts) ----------
+  var STUCK_H = { new: 2, work: 24, confirm: 48, assembly: 72 };
+  function demoStats(q, u) {
+    if (u.status !== 'approved' || (u.role !== 'admin' && u.role !== 'manager')) throw E(403, 'forbidden');
+    var t = new Date(Date.now() + 3 * 3600000).toISOString().slice(0, 10), DAYMS = 86400000;
+    var from = q.query.get('from') || t.slice(0, 8) + '01', to = q.query.get('to') || t;
+    var days = Math.round((Date.parse(to) - Date.parse(from)) / DAYMS) + 1;
+    var prevTo = new Date(Date.parse(from) - DAYMS).toISOString().slice(0, 10), prevFrom = new Date(Date.parse(from) - days * DAYMS).toISOString().slice(0, 10);
+    var mid = u.role === 'manager' ? u.id : q.query.get('manager') ? Number(q.query.get('manager')) : null;
+    var reqs = D.requests.filter(function (r) { return mid === null || company(r.companyId).managerId === mid; });
+    var inR = function (iso, f, tt) { if (!iso) return false; var d = new Date(new Date(iso).getTime() + 3 * 3600000).toISOString().slice(0, 10); return d >= f && d <= tt; };
+    var sum = function (r) { return D.items.filter(function (i) { return i.requestId === r.id; }).reduce(function (a, i) { return a + (i.price || 0) * i.qty; }, 0); };
+    var conf = function (r) { return r.confirmedAt || (['assembly', 'partial', 'shipped'].indexOf(r.status) >= 0 ? r.updatedAt : null); };
+    var money = function (f, tt) { var l = reqs.filter(function (r) { return r.status !== 'cancelled' && inR(conf(r), f, tt); }); var s = Math.round(l.reduce(function (a, r) { return a + sum(r); }, 0)); return { count: l.length, sum: s, avg: l.length ? Math.round(s / l.length) : null }; };
+    var med = function (l) { if (!l.length) return null; l = l.slice().sort(function (a, b) { return a - b; }); var k = l.length >> 1; return l.length % 2 ? l[k] : (l[k - 1] + l[k]) / 2; };
+    var created = reqs.filter(function (r) { return inR(r.createdAt, from, to); });
+    var ans = function (r) { return r.answeredAt || (r.status !== 'new' && r.status !== 'cancelled' ? new Date(new Date(r.createdAt).getTime() + (12 + r.id % 40) * 60000).toISOString() : null); };
+    var resp = function (l) { return l.filter(ans).map(function (r) { return (new Date(ans(r)) - new Date(r.createdAt)) / 60000; }); };
+    var rp = resp(created);
+    var stuck = reqs.filter(function (r) { var h = STUCK_H[r.status]; return h && (Date.now() - new Date(r.statusAt || r.updatedAt).getTime()) / 3600000 > h; }).map(function (r) {
+      var c = company(r.companyId), mg = c.managerId ? user(c.managerId) : null;
+      return { id: r.id, status: r.status, company: c.name, manager: mg ? mg.name : null, hours: Math.floor((Date.now() - new Date(r.statusAt || r.updatedAt).getTime()) / 3600000), sum: Math.round(sum(r)) };
+    });
+    var pipe = ['new', 'work', 'confirm', 'assembly', 'partial'].map(function (st) { var l = reqs.filter(function (r) { return r.status === st; }); return { status: st, count: l.length, sum: Math.round(l.reduce(function (a, r) { return a + sum(r); }, 0)) }; });
+    var sleeping = D.companies.filter(function (c) { return c.status === 'approved' && (mid === null || c.managerId === mid); }).map(function (c) {
+      var l = D.requests.filter(function (r) { return r.companyId === c.id && r.status !== 'cancelled'; }); if (!l.length) return null;
+      var last = l.reduce(function (a, r) { return r.createdAt > a ? r.createdAt : a; }, ''), dd = Math.floor((Date.now() - new Date(last)) / DAYMS);
+      var mg = c.managerId ? user(c.managerId) : null;
+      return dd > 30 ? { id: c.id, name: c.name, manager: mg ? mg.name : null, last: last, days: dd, orders: l.length, total: Math.round(l.reduce(function (a, r) { return a + sum(r); }, 0)) } : null;
+    }).filter(Boolean);
+    var out = { from: from, to: to, prevFrom: prevFrom, prevTo: prevTo, managerId: mid, money: money(from, to), prev: money(prevFrom, prevTo),
+      shipped: Math.round(D.ships.filter(function (s) { return inR(s.at, from, to) && reqs.some(function (r) { return r.id === s.requestId; }); }).reduce(function (a, s) { return a + s.itemIds.reduce(function (b, id) { var i = byId(D.items, id); return b + (i ? (i.price || 0) * i.qty : 0); }, 0); }, 0)),
+      pipeline: pipe, funnel: { created: created.length, sent: created.filter(function (r) { return r.sentAt || ['confirm', 'assembly', 'partial', 'shipped'].indexOf(r.status) >= 0; }).length,
+        confirmed: created.filter(function (r) { return conf(r); }).length, shipped: created.filter(function (r) { return r.status === 'shipped'; }).length, cancelled: created.filter(function (r) { return r.status === 'cancelled'; }).length },
+      response: { medianMin: rp.length ? Math.round(med(rp)) : null, within30: rp.length ? Math.round(rp.filter(function (x) { return x <= 30; }).length / rp.length * 100) : null, waiting: created.filter(function (r) { return r.status === 'new' && !ans(r); }).length },
+      cycleDays: null, stuck: stuck, sleeping: sleeping, stuckHours: STUCK_H, sleepDays: 30 };
+    if (u.role === 'admin' && mid === null) out.managers = D.users.filter(function (x) { return x.role === 'manager'; }).map(function (x) {
+      var mine = D.requests.filter(function (r) { return company(r.companyId).managerId === x.id; });
+      var cf = mine.filter(function (r) { return r.status !== 'cancelled' && inR(conf(r), from, to); }), s = Math.round(cf.reduce(function (a, r) { return a + sum(r); }, 0));
+      var rm = resp(mine.filter(function (r) { return inR(r.createdAt, from, to); }));
+      return { id: x.id, name: x.name, clients: D.companies.filter(function (c) { return c.managerId === x.id; }).length, created: mine.filter(function (r) { return inR(r.createdAt, from, to); }).length,
+        confirmed: cf.length, sum: s, avg: cf.length ? Math.round(s / cf.length) : null, responseMin: rm.length ? Math.round(med(rm)) : null, stuck: stuck.filter(function (y) { return y.manager === x.name; }).length };
+    });
+    return out;
   }
 
   // ---------- маршруты ----------
@@ -293,7 +339,8 @@ function matchIndex() {
         if (['грузовой', 'пассажирский', 'нет'].indexOf(o.lift) < 0) throw E(422, 'bad_lift');
         objId = ++D.seq.object; D.objects.push(Object.assign({ id: objId, companyId: u.companyId }, o));
       }
-      var c = company(u.companyId), r = { id: ++D.seq.request, companyId: u.companyId, createdBy: u.id, objectId: objId, status: 'new', createdAt: now(), updatedAt: now(), change: null, vat: c.vat, msOrder: null };
+      var c = company(u.companyId), r = { id: ++D.seq.request, companyId: u.companyId, createdBy: u.id, objectId: objId, status: 'new', createdAt: now(), updatedAt: now(), change: null, vat: c.vat, msOrder: null,
+        wantDate: b.wantDate || null, wantWindow: b.wantDate ? (b.wantWindow || 'в течение дня') : null };
       D.requests.push(r);
       b.items.forEach(function (it) {
         var sku = it.skuId ? byId(D.catalog, it.skuId) : it.store && it.code ? D.catalog.filter(function (x) { return x.store === it.store && x.code === it.code; })[0] : null, auto = false;
@@ -304,6 +351,24 @@ function matchIndex() {
       return { id: r.id };
     }],
     ['GET', /^\/requests\/(\d+)$/, function (q, u, m) { var r = byId(D.requests, Number(m[1])); if (!r || !canViewRequest(u, r)) throw E(404, 'not_found'); return presentRequest(u, r); }],
+    ['PUT', /^\/requests\/(\d+)\/want$/, function (q, u, m) {
+      var r = byId(D.requests, Number(m[1])); if (!r || !canViewRequest(u, r)) throw E(404, 'not_found');
+      if (!(u.role === 'customer' || owner(u, r))) throw E(403, 'forbidden');
+      if (r.status === 'shipped' || r.status === 'cancelled') throw E(409, 'closed');
+      r.wantDate = q.body.date || null; r.wantWindow = r.wantDate ? (q.body.window || 'в течение дня') : null;
+      var label = r.wantDate ? r.wantDate.slice(8, 10) + '.' + r.wantDate.slice(5, 7) + ', ' + r.wantWindow : 'не указано';
+      hist(r, u, ': желаемая доставка ' + label);
+      notify((u.role === 'customer' ? staffOf(r.companyId) : customersOf(r.companyId)).filter(function (x) { return x !== u.id; }), r.id, 'Заявка №' + r.id + ': желаемая доставка ' + label);
+      return { ok: true, wantDate: r.wantDate, wantWindow: r.wantWindow };
+    }],
+    ['GET', /^\/requests\/(\d+)\/repeat$/, function (q, u, m) {
+      var r = byId(D.requests, Number(m[1])); if (!r || u.role !== 'customer' || !canViewRequest(u, r)) throw E(404, 'not_found');
+      return { objectId: r.objectId, items: D.items.filter(function (i) { return i.requestId === r.id; }).map(function (i) {
+        var sku = i.skuId ? byId(D.catalog, i.skuId) : null;
+        return sku ? { name: sku.name, qty: i.qty, unit: i.unit || 'шт', skuId: sku.id } : { name: i.name, qty: i.qty, unit: i.unit || 'шт' };
+      }) };
+    }],
+    ['GET', /^\/stats\/sales$/, function (q, u) { return demoStats(q, u); }],
     ['PATCH', /^\/requests\/(\d+)$/, function (q, u, m) {
       var r = byId(D.requests, Number(m[1])); if (!r || !canViewRequest(u, r)) throw E(404, 'not_found');
       if (!owner(u, r)) throw E(403, 'forbidden');
@@ -322,6 +387,11 @@ function matchIndex() {
       if (to === 'confirm' && items.some(function (i) { return !i.skuId || !i.price; })) throw E(409, 'unpriced_items');
       if (to === 'confirm' && !company(r.companyId).ms) throw E(409, 'no_counterparty');
       if (to === 'assembly') r.msOrder = '0' + (++D.seq.ship); // в настоящем приложении — заказ в МойСклад
+      // Для сводки (на сервере это журнал статусов).
+      if (r.status === 'new' && to !== 'cancelled' && !r.answeredAt) r.answeredAt = now();
+      if (to === 'confirm' && !r.sentAt) r.sentAt = now();
+      if (to === 'assembly' && !r.confirmedAt) r.confirmedAt = now();
+      r.statusAt = now();
       r.status = to; r.updatedAt = now(); r.change = to === 'new' ? comment : to === 'work' ? null : r.change;
       hist(r, u, LABEL[to] + (comment ? ': ' + comment : ''));
       var cust = customersOf(r.companyId).filter(function (x) { return x !== u.id; }), staff = staffOf(r.companyId).filter(function (x) { return x !== u.id; });

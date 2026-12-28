@@ -515,7 +515,7 @@ var LG = (function () {
   }
   function route(h) {
     var r = S.me.role;
-    if (r === 'driver') { L.board = null; viewMy(); return true; }
+    if (r === 'driver' && h !== '/settings' && h !== '/help') { L.board = null; viewMy(); return true; }
     L.my = null;
     if (h === '/debts' && (r === 'admin' || r === 'manager')) { viewDebts(); return true; }
     if (!isLog()) return false;
