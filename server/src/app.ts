@@ -8,6 +8,7 @@ import { registerCompanyRoutes } from './routes-companies.js';
 import { registerOcrRoutes } from './routes-ocr.js';
 import { registerLogisticsRoutes } from './routes-logistics.js';
 import { registerStatsRoutes } from './routes-stats.js';
+import { registerClaimRoutes } from './routes-claims.js';
 import type { Geocoder } from './routing.js';
 import { registerRequestRoutes } from './routes-requests.js';
 import { registerShipRoutes } from './routes-ship.js';
@@ -137,6 +138,7 @@ export function buildApp(deps: Deps): FastifyInstance {
   registerOcrRoutes(app);
   registerLogisticsRoutes(app, deps);
   registerStatsRoutes(app, deps);
+  registerClaimRoutes(app, deps);
 
   return app;
 }

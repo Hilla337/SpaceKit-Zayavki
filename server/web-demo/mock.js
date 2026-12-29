@@ -261,6 +261,24 @@ function matchIndex() {
     return out;
   }
 
+  var CLK = { damaged: 'Повреждён товар', wrong: 'Привезли не тот товар', missing: 'Привезли не всё', other: 'Другое' };
+  var CLS = { open: 'новая', work: 'в работе', resolved: 'решена', rejected: 'отклонена' };
+  function claimList() { if (!D.claims) D.claims = []; return D.claims; }
+  function presentClaim(c, u) {
+    var r = byId(D.requests, c.requestId), co = company(r.companyId), mg = co.managerId ? user(co.managerId) : null, au = user(c.createdBy), rb = c.resolvedBy ? user(c.resolvedBy) : null;
+    var out = { id: c.id, requestId: c.requestId, companyName: co.name, author: au.name, authorRole: au.role, kind: c.kind, kindLabel: CLK[c.kind], text: c.text, status: c.status,
+      resolution: c.resolution, resolver: rb ? rb.name : null, resolvedAt: c.resolvedAt, createdAt: c.createdAt, updatedAt: c.updatedAt,
+      items: c.items.map(function (x) { var it = byId(D.items, x.id), sku = it && it.skuId ? byId(D.catalog, it.skuId) : null; return { id: x.id, name: sku ? sku.name : it ? it.name : '', qty: x.qty == null ? null : x.qty, unit: it ? it.unit : null }; }),
+      media: c.msgs.map(function (id) { var msg = byId(D.messages, id), a = msg && msg.att ? byId(D.atts, msg.att) : null; return a ? { id: a.id, messageId: id, kind: a.kind, mime: a.mime, name: a.name } : null; }).filter(Boolean) };
+    if (u.role !== 'customer') out.managerName = mg ? mg.name : null;
+    return out;
+  }
+  function demoClaimStats(u, mid) {
+    var l = claimList().filter(function (c) { var r = byId(D.requests, c.requestId); return r && (mid === null || company(r.companyId).managerId === mid); });
+    var by = {}; l.forEach(function (c) { by[c.kind] = (by[c.kind] || 0) + 1; });
+    return { open: l.filter(function (c) { return c.status === 'open' || c.status === 'work'; }).length, created: l.length, byKind: Object.keys(by).map(function (k) { return { kind: k, label: CLK[k], count: by[k] }; }) };
+  }
+
   // ---------- маршруты ----------
   function E(status, error, extra) { var e = new Error(error); e.status = status; e.body = Object.assign({ error: error }, extra || {}); return e; }
   function me(token) { var id = D.sessions[token]; var u = id && user(id); if (!u || u.status === 'blocked') throw E(401, 'unauthorized'); return u; }
@@ -368,7 +386,50 @@ function matchIndex() {
         return sku ? { name: sku.name, qty: i.qty, unit: i.unit || 'шт', skuId: sku.id } : { name: i.name, qty: i.qty, unit: i.unit || 'шт' };
       }) };
     }],
-    ['GET', /^\/stats\/sales$/, function (q, u) { return demoStats(q, u); }],
+    ['GET', /^\/stats\/sales$/, function (q, u) { var st = demoStats(q, u); st.claims = demoClaimStats(u, st.managerId); return st; }],
+    // претензии (как routes-claims.ts)
+    ['GET', /^\/requests\/(\d+)\/claims$/, function (q, u, m) {
+      var r = byId(D.requests, Number(m[1])); if (!r || !canViewRequest(u, r)) throw E(404, 'not_found');
+      return claimList().filter(function (c) { return c.requestId === r.id; }).reverse().map(function (c) { return presentClaim(c, u); });
+    }],
+    ['POST', /^\/requests\/(\d+)\/claims$/, function (q, u, m) {
+      var r = byId(D.requests, Number(m[1])); if (!r || !canViewRequest(u, r)) throw E(404, 'not_found');
+      if (!(u.role === 'customer' || owner(u, r))) throw E(403, 'forbidden');
+      if (r.status !== 'partial' && r.status !== 'shipped') throw E(409, 'not_delivered');
+      var b = q.body, text = (b.text || '').trim(), atts = b.attachmentIds || [];
+      if (!text) throw E(422, 'text_required');
+      if ((b.kind === 'damaged' || b.kind === 'wrong') && !atts.length) throw E(422, 'photo_required');
+      var c = { id: ++D.seq.claim || (D.seq.claim = 1), requestId: r.id, createdBy: u.id, kind: b.kind, text: text, status: 'open', resolution: null, resolvedBy: null, resolvedAt: null, createdAt: now(), updatedAt: now(), items: b.items || [], msgs: [] };
+      claimList().push(c);
+      (atts.length ? atts : [null]).forEach(function (att, i) {
+        var msg = { id: ++D.seq.msg, requestId: r.id, authorId: u.id, text: i === 0 ? 'Претензия №' + c.id + ': ' + CLK[c.kind].toLowerCase() + '\n' + text : '', createdAt: now(), editedAt: null, deletedAt: null, replyTo: null, att: att };
+        D.messages.push(msg); c.msgs.push(msg.id);
+      });
+      hist(r, u, ': претензия №' + c.id + ' (' + CLK[c.kind].toLowerCase() + ')');
+      notify((u.role === 'customer' ? staffOf(r.companyId) : customersOf(r.companyId)).filter(function (x) { return x !== u.id; }), r.id, 'Заявка №' + r.id + ': претензия №' + c.id + ' — ' + CLK[c.kind].toLowerCase());
+      return { id: c.id };
+    }],
+    ['GET', /^\/claims$/, function (q, u) {
+      if (u.role !== 'admin' && u.role !== 'manager') throw E(403, 'forbidden');
+      var st = q.query.get('status');
+      return claimList().filter(function (c) {
+        var r = byId(D.requests, c.requestId), open = c.status === 'open' || c.status === 'work';
+        return r && (u.role === 'admin' || company(r.companyId).managerId === u.id) && (st === 'active' ? open : st === 'closed' ? !open : true);
+      }).reverse().map(function (c) { return presentClaim(c, u); });
+    }],
+    ['PATCH', /^\/claims\/(\d+)$/, function (q, u, m) {
+      var c = byId(claimList(), Number(m[1])), r = c && byId(D.requests, c.requestId);
+      if (!c || !r || !canViewRequest(u, r)) throw E(404, 'not_found');
+      if (!owner(u, r)) throw E(403, 'forbidden');
+      var st = q.body.status, res = (q.body.resolution || '').trim(), closing = st === 'resolved' || st === 'rejected';
+      if (closing && !res) throw E(422, 'resolution_required');
+      c.status = st; c.updatedAt = now(); if (res) c.resolution = res; c.resolvedBy = closing ? u.id : null; c.resolvedAt = closing ? now() : null;
+      var label = 'претензия №' + c.id + ' ' + CLS[st] + (closing ? ': ' + res : '');
+      hist(r, u, ': ' + label);
+      notify(customersOf(r.companyId).filter(function (x) { return x !== u.id; }), r.id, 'Заявка №' + r.id + ': ' + label);
+      if (closing) D.messages.push({ id: ++D.seq.msg, requestId: r.id, authorId: u.id, text: 'Претензия №' + c.id + ' ' + CLS[st] + ': ' + res, createdAt: now(), editedAt: null, deletedAt: null, replyTo: null, att: null });
+      return { ok: true };
+    }],
     ['PATCH', /^\/requests\/(\d+)$/, function (q, u, m) {
       var r = byId(D.requests, Number(m[1])); if (!r || !canViewRequest(u, r)) throw E(404, 'not_found');
       if (!owner(u, r)) throw E(403, 'forbidden');

@@ -2,6 +2,11 @@
    Подключается после app.js и пользуется его помощниками (api, esc, ic, toast, money, when, S …). */
 'use strict';
 
+Object.assign(ERR, {
+  not_delivered: 'Претензию можно отправить после отгрузки или доставки', text_required: 'Опишите, что случилось', photo_required: 'Приложите фото или видео',
+  resolution_required: 'Напишите, как решили или почему отклоняете', bad_items: 'Товар не найден в заявке', bad_attachment: 'Файл не найден, загрузите ещё раз',
+});
+
 var CRM = (function () {
   var C = { period: 'month', manager: '' };
   var PERIODS = [['month', 'Этот месяц'], ['prev', 'Прошлый месяц'], ['week', '7 дней'], ['quarter', '90 дней'], ['year', 'С начала года']];
@@ -65,6 +70,9 @@ var CRM = (function () {
       kpi('Ждут ответа', rp.waiting, '', rp.waiting ? 'warn' : 'ok') +
       kpi('От заявки до отгрузки', d.cycleDays != null ? String(d.cycleDays).replace('.', ',') + ' дн' : '—', 'медиана') + '</div>';
 
+    var cl = d.claims;
+    if (cl) h += '<h2>Претензии</h2><div class="lg-kpis">' + kpi('Открытых сейчас', cl.open, '', cl.open ? 'warn' : 'ok') + kpi('Поступило за период', cl.created) +
+      cl.byKind.map(function (k) { return kpi(k.label, k.count); }).join('') + '</div>' + (cl.open ? '<div class="btns" style="margin-top:0"><button class="btn sm" data-go="#/claims">Открыть претензии</button></div>' : '');
     h += '<h2>Зависшие заявки</h2><p class="xs">Новая дольше ' + d.stuckHours.new + ' ч без ответа, в работе дольше ' + d.stuckHours.work + ' ч, на подтверждении дольше ' + d.stuckHours.confirm + ' ч, на сборке дольше ' + d.stuckHours.assembly + ' ч. Менеджеру приходит напоминание (днём).</p>';
     h += d.stuck.length ? '<div class="list">' + d.stuck.map(function (s) {
       return '<div class="card" data-go="#/r/' + s.id + '"><div class="row"><b class="sp">№' + s.id + ' · ' + esc(s.company) + '</b>' + pill(s.status) + '<span class="tag warn">' + hours(s.hours) + '</span></div>' +
@@ -105,8 +113,124 @@ var CRM = (function () {
     viewStats();
   });
 
+  // ---------- претензии ----------
+  var CL_KINDS = [['damaged', 'Повреждён товар'], ['wrong', 'Привезли не тот товар'], ['missing', 'Привезли не всё'], ['other', 'Другое']];
+  var CL_ST = { open: 'Новая', work: 'В работе', resolved: 'Решена', rejected: 'Отклонена' };
+  var CL_CLS = { open: 'new', work: 'work', resolved: 'shipped', rejected: 'cancelled' };
+  var CL = { reqId: null, list: null, tab: 'active', page: null };
+  function handler(r) { var me = S.me; return me.status === 'approved' && (['admin', 'logist', 'picker'].indexOf(me.role) >= 0 || (me.role === 'manager' && (!r || r.managerId === me.id))); }
+  function creator(r) { var me = S.me; return me.role === 'customer' || me.role === 'admin' || me.role === 'logist' || (me.role === 'manager' && r.managerId === me.id); }
+  function delivered(r) { return r.status === 'partial' || r.status === 'shipped'; }
+  function claimCard(c, withReq) {
+    var h = '<div class="card claim"><div class="row"><b class="sp">' + (withReq ? '<a href="#/r/' + c.requestId + '">№' + c.requestId + ' · ' + esc(c.companyName) + '</a> · ' : '') + 'Претензия №' + c.id + ' · ' + esc(c.kindLabel) + '</b>' +
+      '<span class="pill p-' + CL_CLS[c.status] + '">' + CL_ST[c.status] + '</span></div>' +
+      '<div class="xs">' + esc(c.author) + ' · ' + when(c.createdAt) + (withReq && c.managerName ? ' · менеджер ' + esc(c.managerName) : '') + '</div>' +
+      '<div style="margin:6px 0;white-space:pre-wrap">' + esc(c.text) + '</div>' +
+      (c.items.length ? '<div class="xs">' + c.items.map(function (i) { return esc(i.name) + (i.qty != null ? ' — ' + qtyFmt(i.qty) + ' ' + esc(i.unit || '') : ''); }).join('<br>') + '</div>' : '') +
+      (c.media.length ? '<div class="lg-shots">' + c.media.map(function (m) { return m.kind === 'photo' ? '<img class="ph" data-att="' + m.id + '" alt="фото">' : m.kind === 'video' ? '<video controls playsinline preload="metadata" data-att="' + m.id + '"></video>' : '<span class="tag">' + esc(m.name) + '</span>'; }).join('') + '</div>' : '') +
+      (c.resolution ? '<div class="note' + (c.status === 'rejected' ? ' warn' : '') + '" style="margin:8px 0 0">' + (c.status === 'resolved' ? 'Решение' : c.status === 'rejected' ? 'Отказ' : 'Ответ') + (c.resolver ? ' (' + esc(c.resolver) + ')' : '') + ': ' + esc(c.resolution) + '</div>' : '');
+    if ((c.status === 'open' || c.status === 'work') && handler(withReq ? null : S.req)) {
+      h += '<div class="btns" style="margin-top:8px">' + (c.status === 'open' ? '<button class="btn sm" data-claim-act="work" data-id="' + c.id + '">Взять в работу</button>' : '') +
+        '<button class="btn sm pri" data-claim-act="resolved" data-id="' + c.id + '">Решить</button><button class="btn sm" data-claim-act="rejected" data-id="' + c.id + '">Отклонить</button></div>';
+    }
+    return h + '</div>';
+  }
+  function claimsHtml(r) {
+    var list = CL.reqId === r.id ? CL.list : null;
+    var can = delivered(r) && creator(r);
+    if (!can && !(list && list.length)) return '';
+    var h = '<h2>Претензии</h2>';
+    if (list) h += list.map(function (c) { return claimCard(c, false); }).join('');
+    if (can) h += '<div class="btns" style="margin-top:6px"><button class="btn sm" data-claim-act="new">' + (S.me.role === 'customer' ? 'Сообщить о проблеме с доставкой' : 'Претензия от клиента') + '</button></div>';
+    return h;
+  }
+  function afterRender(r) {
+    var box = $('claimsBox');
+    if (CL.reqId !== r.id) {
+      CL.reqId = r.id; CL.list = null;
+      api('GET', '/requests/' + r.id + '/claims').then(function (l) { if (!S.req || S.req.id !== r.id) return; CL.list = l; var b = $('claimsBox'); if (b) { b.innerHTML = claimsHtml(S.req); loadMedia(b); } }).catch(function () {});
+    }
+    if (box) loadMedia(box);
+  }
+  function reloadClaims() {
+    if (CL.page) return viewClaims();
+    if (!S.req) return;
+    CL.reqId = null;
+    reloadReq();
+  }
+  function newClaim() {
+    var r = S.req, files = [];
+    var items = r.items.map(function (it) {
+      return '<label class="cl-it"><input type="checkbox" data-ci="' + it.id + '"><span class="sp">' + esc(it.skuName || it.name) + '<span class="xs" style="display:block">в заявке ' + qtyFmt(it.qty) + ' ' + esc(it.unit || '') + '</span></span>' +
+        '<input class="inp" type="number" min="0" step="any" data-cq="' + it.id + '" placeholder="кол-во"></label>';
+    }).join('');
+    var bg = modal('Претензия по заявке №' + r.id,
+      '<div class="f"><label>Что случилось</label><select id="clKind">' + CL_KINDS.map(function (k) { return '<option value="' + k[0] + '">' + k[1] + '</option>'; }).join('') + '</select></div>' +
+      '<div class="f"><label>Опишите <i>*</i></label><textarea id="clText" rows="3" placeholder="Например: у трёх листов гипсокартона отбиты углы"></textarea></div>' +
+      '<div class="f"><label>Каких товаров касается (если нужно, укажите количество)</label><div class="card" style="max-height:220px;overflow:auto;padding:6px 10px">' + items + '</div></div>' +
+      '<div class="f"><label id="clPhL">Фото или видео <i>*</i></label><div class="lg-shots" id="clShots"></div>' +
+      '<label class="btn sm" style="display:inline-block">' + ic('clip') + 'Снять или выбрать<input type="file" id="clFile" accept="image/*,video/*" multiple style="display:none"></label> <span class="xs" id="clUp"></span></div>',
+      'Отправить', function () {
+        var kind = bg.querySelector('#clKind').value, text = bg.querySelector('#clText').value.trim();
+        if (!text) { toast('Опишите, что случилось', true); return false; }
+        if (bg.querySelector('#clUp').textContent) { toast('Дождитесь загрузки файлов', true); return false; }
+        if ((kind === 'damaged' || kind === 'wrong') && !files.length) { toast('Приложите фото или видео', true); return false; }
+        var sel = Array.prototype.slice.call(bg.querySelectorAll('[data-ci]:checked')).map(function (x) {
+          var id = Number(x.getAttribute('data-ci')), q = Number((bg.querySelector('[data-cq="' + id + '"]') || {}).value);
+          return q > 0 ? { id: id, qty: q } : { id: id };
+        });
+        return api('POST', '/requests/' + r.id + '/claims', { kind: kind, text: text, items: sel, attachmentIds: files.map(function (f) { return f.id; }) })
+          .then(function (x) { toast('Претензия №' + x.id + ' отправлена' + (S.me.role === 'customer' ? ' менеджеру' : '')); S.chat = null; loadChat(true); reloadClaims(); }, function (e) { fail(e); return false; });
+      });
+    bg.querySelector('#clKind').addEventListener('change', function (e) {
+      bg.querySelector('#clPhL').innerHTML = e.target.value === 'damaged' || e.target.value === 'wrong' ? 'Фото или видео <i>*</i>' : 'Фото или видео (если есть)';
+    });
+    bg.addEventListener('input', function (e) { var q = e.target.getAttribute('data-cq'); if (q && e.target.value) { var c = bg.querySelector('[data-ci="' + q + '"]'); if (c) c.checked = true; } });
+    bg.querySelector('#clFile').addEventListener('change', function (e) {
+      var list = Array.prototype.slice.call(e.target.files || []); e.target.value = '';
+      var chain = Promise.resolve();
+      list.forEach(function (file, i) {
+        chain = chain.then(function () {
+          bg.querySelector('#clUp').textContent = 'Загрузка ' + (i + 1) + ' из ' + list.length + '…';
+          return upload(r.id, file).then(function (x) {
+            files.push(x);
+            bg.querySelector('#clShots').insertAdjacentHTML('beforeend', x.kind === 'photo' ? '<img src="' + x.url + '" alt="">' : x.kind === 'video' ? '<video src="' + x.url + '" muted playsinline></video>' : '<span class="tag">файл</span>');
+          });
+        });
+      });
+      chain.catch(fail).then(function () { bg.querySelector('#clUp').textContent = ''; });
+    });
+  }
+  function claimAct(act, id) {
+    if (act === 'new') return newClaim();
+    if (act === 'work') return api('PATCH', '/claims/' + id, { status: 'work' }).then(function () { toast('Претензия в работе, заказчик получил уведомление'); reloadClaims(); }).catch(fail);
+    var ok = act === 'resolved';
+    return ask(ok ? 'Как решили претензию №' + id + '?' : 'Почему отклоняете претензию №' + id + '?', { input: ok ? 'Например: заменим 3 листа в следующей доставке' : 'Например: на фото при приёмке повреждений нет', ok: ok ? 'Решена' : 'Отклонить', danger: !ok }).then(function (t) {
+      if (!t) return;
+      return api('PATCH', '/claims/' + id, { status: act, resolution: t }).then(function () { toast('Готово, заказчик получил ответ'); if (S.req && !CL.page) { S.chat = null; loadChat(true); } reloadClaims(); }).catch(fail);
+    });
+  }
+  function viewClaims() {
+    CL.page = true;
+    loading();
+    api('GET', '/claims?status=' + CL.tab).then(function (l) {
+      var h = '<div class="wrap wide"><h1>Претензии</h1><div class="tabs"><button data-claim-tab="active" class="' + (CL.tab === 'active' ? 'on' : '') + '">Открытые</button><button data-claim-tab="closed" class="' + (CL.tab === 'closed' ? 'on' : '') + '">Закрытые</button></div>' +
+        (l.length ? l.map(function (c) { return claimCard(c, true); }).join('') : '<div class="empty">' + (CL.tab === 'active' ? 'Открытых претензий нет' : 'Закрытых претензий пока нет') + '</div>');
+      $('app').innerHTML = h + '</div>';
+      loadMedia($('app'));
+    }).catch(fail);
+  }
+  document.addEventListener('click', function (ev) {
+    var t = ev.target.closest && ev.target.closest('[data-claim-act],[data-claim-tab]');
+    if (!t) return;
+    if (t.hasAttribute('data-claim-tab')) { CL.tab = t.getAttribute('data-claim-tab'); return viewClaims(); }
+    claimAct(t.getAttribute('data-claim-act'), Number(t.getAttribute('data-id')));
+  });
+
   function nav(me) {
-    return me.role === 'admin' || me.role === 'manager' ? [['#/stats', 'Сводка']] : [];
+    var n = me.role === 'admin' || me.role === 'manager' ? [['#/stats', 'Сводка']] : [];
+    if (me.status === 'approved' && ['admin', 'manager', 'logist', 'picker'].indexOf(me.role) >= 0) n.push(['#/claims', 'Претензии']);
+    return n;
   }
   // ---------- памятка по должностям ----------
   var HELP = [
@@ -118,6 +242,7 @@ var CRM = (function () {
       'Дальше сборка и доставка: в приложение придут уведомления о выезде машины (с номером и телефоном водителя) и о доставке с фото.',
       '«Переписка» в заявке: вопросы менеджеру, фото, файлы, голосовые сообщения.',
       '«Повторить заказ» в любой прошлой заявке переносит её товары в новую: поменяйте количество и отправьте.',
+      '<b>Проблема с доставкой</b> (повреждён товар, привезли не то или не всё): в отгруженной заявке «Сообщить о проблеме с доставкой» — что случилось, каких товаров касается, фото или видео. Ответ менеджера придёт уведомлением и в переписку.',
       '<b>Уведомления на телефон:</b> Настройки → включить уведомления. На iPhone сначала добавьте приложение на экран «Домой» (Поделиться → На экран «Домой») и откройте его оттуда.',
       'Забыли пароль: на экране входа «Забыли пароль?», одноразовый код даст ваш менеджер.',
     ]],
@@ -129,6 +254,7 @@ var CRM = (function () {
       'Заказчик забыл пароль: «Клиенты» → «Люди и пароли» → код сброса. Отправьте код заказчику в WhatsApp, он действует сутки.',
       '<b>Сводка:</b> деньги за период, воронка, скорость ответа, зависшие заявки и клиенты, которые давно не заказывали. О зависшей заявке напоминание приходит само (днём).',
       '<b>Долги:</b> по отгрузкам МойСклад, красный — неделя и больше без оплаты.',
+      '<b>Претензии:</b> о новой придёт уведомление. «Взять в работу» → «Решить» (напишите, как решили: замена, допоставка, скидка) или «Отклонить» с причиной. Заказчик получит ответ. Претензию со слов клиента по телефону можно завести самому: «Претензия от клиента» в заявке.',
     ]],
     ['admin', 'Руководитель (админ)', [
       'Видит всё, что менеджер, по всем клиентам.',
@@ -140,6 +266,7 @@ var CRM = (function () {
       '<b>Логистика → День.</b> Слева заявки, которые ждут доставки; метка с датой — пожелание заказчика (красная — дата прошла). Отметьте заявки и машины → «Распределить по машинам» (порядок объезда посчитается сам) или «Рейс вручную».',
       'В рейсе: переставить точки, «Лучший порядок», поставить точку на карте (ссылкой из Яндекс Карт), «Пропуск» — готовый текст с машиной и водителем для WhatsApp, «Самовывоз», маршрут в Яндекс Картах и водителю в WhatsApp.',
       'Отгрузка — в заявке кнопкой «Отгрузить» (или отметить позиции → «Отгрузить выбранные»). Сменой статуса отгрузить нельзя.',
+      '<b>Претензии</b> (повреждено, не тот товар, не всё): вкладка «Претензии», разбираете наравне с менеджером — «Взять в работу», «Решить» или «Отклонить» с ответом заказчику.',
       '<b>Панель</b> — сегодня и за месяц, <b>Архив</b> — доставки с фото и номерами отгрузок, <b>Деньги</b> — зарплата водителей и наёмные, <b>Машины и водители</b> — водители, машины, ставки, адрес склада. Таблицы можно скачать для Excel.',
     ]],
     ['driver', 'Водитель', [
@@ -159,9 +286,12 @@ var CRM = (function () {
 
   function route(h) {
     var r = S.me.role;
+    if (h !== '/claims') CL.page = null;
     if (h === '/stats' && (r === 'admin' || r === 'manager')) { viewStats(); return true; }
     if (h === '/help') { viewHelp(); return true; }
+    CL.page = null;
+    if (h === '/claims' && handler(null)) { CL.page = true; viewClaims(); return true; }
     return false;
   }
-  return { route: route, nav: nav };
+  return { route: route, nav: nav, claimsHtml: claimsHtml, afterRender: afterRender };
 })();

@@ -283,3 +283,8 @@ a.btn.acc{color:#fff}
 .crm-help summary::-webkit-details-marker{display:none}
 .crm-help ol{margin:10px 0 2px;padding-left:20px;line-height:1.5}
 .crm-help li{margin-bottom:6px}
+.claim{margin-bottom:8px}
+.modal label.cl-it{display:flex;gap:10px;align-items:center;padding:6px 0;margin:0;cursor:pointer;color:var(--ink);font-size:14px}
+.cl-it+.cl-it{border-top:1px solid var(--line)}
+.cl-it input[type=checkbox]{width:18px;height:18px;flex:none;margin:0;accent-color:var(--acc)}
+.cl-it .inp{width:84px;flex:none}

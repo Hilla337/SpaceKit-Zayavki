@@ -60,37 +60,9 @@ var LG = (function () {
     fallback();
     function fallback() { var t = document.createElement('textarea'); t.value = text; document.body.appendChild(t); t.select(); try { document.execCommand('copy'); done(); } catch (e) { toast('Не получилось скопировать', true); } t.remove(); }
   }
-  function modal(title, body, okLabel, onOk) {
-    var bg = document.createElement('div'); bg.className = 'modal-bg';
-    bg.innerHTML = '<div class="modal"><h1 style="font-size:19px;margin:0 0 10px">' + esc(title) + '</h1>' + body +
-      '<div class="btns" style="justify-content:flex-end"><button class="btn" data-m="no">Отмена</button>' + (okLabel ? '<button class="btn pri" data-m="ok">' + esc(okLabel) + '</button>' : '') + '</div></div>';
-    document.body.appendChild(bg);
-    bg.addEventListener('click', function (e) {
-      var b = e.target.closest('[data-m]');
-      if (e.target === bg || (b && b.getAttribute('data-m') === 'no')) return bg.remove();
-      if (b && b.getAttribute('data-m') === 'ok') { var p = onOk(bg); if (p && p.then) p.then(function (ok) { if (ok !== false) bg.remove(); }); else if (p !== false) bg.remove(); }
-    });
-    var f = bg.querySelector('input,textarea,select'); if (f) f.focus();
-    return bg;
-  }
   function opts(list, cur) { return list.map(function (x) { return '<option value="' + esc(x[0]) + '"' + (String(x[0]) === String(cur) ? ' selected' : '') + '>' + esc(x[1]) + '</option>'; }).join(''); }
 
   // Загрузка файлов доставки (частями, как в чате). Фото уменьшаем, чтобы на слабой связи уходили быстро.
-  function upload(requestId, file) {
-    var prep = /^image\//.test(file.type) && !/gif/.test(file.type) ? shrinkImage(file).then(function (b) { return { blob: b, type: 'image/jpeg', name: (file.name || 'фото').replace(/\.\w+$/, '') + '.jpg' }; }, function () { return { blob: file, type: file.type, name: file.name }; })
-      : Promise.resolve({ blob: file, type: file.type || 'application/octet-stream', name: file.name || 'файл' });
-    return prep.then(function (f) {
-      if (f.blob.size > MAX_FILE) throw new Error('Файл больше 25 МБ: ' + f.name);
-      var hdr = { Authorization: 'Bearer ' + S.token, 'Content-Type': 'application/octet-stream', 'X-File-Type': f.type };
-      var okJson = function (r) { return r.json().catch(function () { return {}; }).then(function (j) { if (!r.ok) throw new Error(ERR[j.error] || 'Не удалось загрузить файл'); return j; }); };
-      var send = function (a, from) {
-        if (from >= f.blob.size) return a;
-        return net('/attachments/' + a.id + '/append?offset=' + from, { method: 'POST', headers: hdr, body: f.blob.slice(from, from + CHUNK) }, 120000).then(okJson).then(function (x) { return send(a, x.received); });
-      };
-      return net('/requests/' + requestId + '/attachments?name=' + encodeURIComponent(f.name) + '&total=' + f.blob.size, { method: 'POST', headers: hdr, body: f.blob.slice(0, CHUNK) }, 120000)
-        .then(okJson).then(function (a) { return send(a, a.received); }).then(function (a) { return { id: a.id, kind: /^video/.test(f.type) ? 'video' : /^image/.test(f.type) ? 'photo' : 'file', url: URL.createObjectURL(f.blob) }; });
-    });
-  }
   // Где сейчас водитель (для контроля «на месте ли отметился»). Нет разрешения — не страшно.
   function here() {
     return new Promise(function (res) {

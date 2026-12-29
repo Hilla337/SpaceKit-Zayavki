@@ -69,6 +69,11 @@ const sleepU = (await db.query<{ id: number }>(`INSERT INTO users (phone, name, 
 const oldR = (await db.query<{ id: number }>(`INSERT INTO requests (company_id, created_by, status, created_at, no_delivery) VALUES ($1, $2, 'shipped', now() - interval '45 days', true) RETURNING id`, [sleepC, sleepU])).rows[0]!.id;
 await db.query(`INSERT INTO request_items (request_id, name, qty, unit, match_state, sku_id, price) SELECT $1, name, 40, 'шт', 'found', id, price FROM catalog WHERE ms_id = 'p5'`, [oldR]);
 
+// Претензии: отгруженная заявка Эрнеста, по ней можно сообщить о проблеме.
+const shippedR = (await db.query<{ id: number }>(`INSERT INTO requests (company_id, created_by, status, object_id, no_delivery) VALUES ($1, $2, 'shipped', (SELECT max(id) FROM objects), true) RETURNING id`, [c, cust])).rows[0]!.id;
+await db.query(`INSERT INTO request_items (request_id, name, qty, unit, match_state, sku_id, price, shipped) SELECT $1, name, 40, 'лист', 'found', id, price, true FROM catalog WHERE ms_id = 'p5'`, [shippedR]);
+await db.query(`INSERT INTO request_items (request_id, name, qty, unit, match_state, sku_id, price, shipped) SELECT $1, name, 10, 'меш', 'found', id, price, true FROM catalog WHERE ms_id = 'p2'`, [shippedR]);
+
 await db.query(`INSERT INTO ms_demands (ms_id, name, moment, counterparty_id, counterparty_name, sum, payed) VALUES
   ('d1', '00101', now() - interval '16 days', '00000000-0000-4000-8000-0000000000aa', 'Профит Рум', 409949, 66044),
   ('d2', '00102', now() - interval '3 days', '00000000-0000-4000-8000-0000000000bb', 'Плаза', 8800, 0),

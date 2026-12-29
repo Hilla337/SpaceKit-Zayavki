@@ -2,6 +2,7 @@ import type { FastifyInstance } from 'fastify';
 import type { Deps } from './app.js';
 import type { Queryable } from './db.js';
 import { notifyUsers, staffOfCompany } from './services.js';
+import { claimStats } from './routes-claims.js';
 import type { RequestStatus } from './types.js';
 
 /**
@@ -158,7 +159,9 @@ export function registerStatsRoutes(app: FastifyInstance, deps: Deps): void {
       });
     }
 
-    return { from, to, prevFrom, prevTo, managerId, money: cur, prev, shipped: r2(shipped), pipeline, funnel, response, cycleDays, stuck, sleeping, managers, stuckHours: STUCK_HOURS, sleepDays: SLEEP_DAYS };
+    const claims = await claimStats(db, scope, base, tsFrom(1), tsTo(2), [from, to]);
+
+    return { from, to, prevFrom, prevTo, managerId, claims, money: cur, prev, shipped: r2(shipped), pipeline, funnel, response, cycleDays, stuck, sleeping, managers, stuckHours: STUCK_HOURS, sleepDays: SLEEP_DAYS };
   });
 }
 

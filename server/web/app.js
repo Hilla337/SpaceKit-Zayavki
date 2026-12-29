@@ -752,6 +752,7 @@ function renderRequest() {
     if (n) a.unshift(btn('pri', 'Отгрузить выбранные (' + n + ')', 'ship', 'sel'));
   }
   if (a.length) h += '<div class="btns">' + a.join('') + '</div>';
+  if (window.CRM && role !== 'driver') h += '<div id="claimsBox">' + CRM.claimsHtml(r) + '</div>';
 
   // отгрузки и история
   if (r.shipments && r.shipments.length) h += '<h2>Отгрузки</h2><div class="card">' + r.shipments.map(function (s) { return '<div class="row"><b>' + esc(s.number) + '</b><span class="sp s">' + s.itemIds.length + ' поз.</span><span class="xs">' + when(s.at) + '</span></div>'; }).join('') + '</div>';
@@ -770,6 +771,7 @@ function renderRequest() {
   $('app').innerHTML = h;
   S.chatDraft = draftText;
   if (S.chat && $('chat')) { S.chatSig = null; renderComposer(); renderChat(); }
+  if (window.CRM && $('claimsBox')) CRM.afterRender(r);
 }
 function btn(kind, label, act, arg) { return '<button class="btn ' + kind + '" data-act="' + act + '"' + (arg ? ' data-arg="' + arg + '"' : '') + '>' + label + '</button>'; }
 
@@ -1445,5 +1447,35 @@ document.addEventListener('keydown', function (ev) {
   if ((id === 'pass' || id === 'pass2' || id === 'phone') && S.login && !S.me) { ev.preventDefault(); if (S.login.step === 'login') doLogin(); else if (S.login.step === 'register') doRegister(); else doReset(); }
   if (id === 'custCat') { ev.preventDefault(); var first = (S.custFound || [])[0]; if (first) custPick(first.id); }
 });
+
+// ---------- общие: окно с полями и загрузка файла во вложения заявки (логистика, претензии) ----------
+function modal(title, body, okLabel, onOk) {
+  var bg = document.createElement('div'); bg.className = 'modal-bg';
+  bg.innerHTML = '<div class="modal"><h1 style="font-size:19px;margin:0 0 10px">' + esc(title) + '</h1>' + body +
+    '<div class="btns" style="justify-content:flex-end"><button class="btn" data-m="no">Отмена</button>' + (okLabel ? '<button class="btn pri" data-m="ok">' + esc(okLabel) + '</button>' : '') + '</div></div>';
+  document.body.appendChild(bg);
+  bg.addEventListener('click', function (e) {
+    var b = e.target.closest('[data-m]');
+    if (e.target === bg || (b && b.getAttribute('data-m') === 'no')) return bg.remove();
+    if (b && b.getAttribute('data-m') === 'ok') { var p = onOk(bg); if (p && p.then) p.then(function (ok) { if (ok !== false) bg.remove(); }); else if (p !== false) bg.remove(); }
+  });
+  var f = bg.querySelector('input,textarea,select'); if (f) f.focus();
+  return bg;
+}
+function upload(requestId, file) {
+  var prep = /^image\//.test(file.type) && !/gif/.test(file.type) ? shrinkImage(file).then(function (b) { return { blob: b, type: 'image/jpeg', name: (file.name || 'фото').replace(/\.\w+$/, '') + '.jpg' }; }, function () { return { blob: file, type: file.type, name: file.name }; })
+    : Promise.resolve({ blob: file, type: file.type || 'application/octet-stream', name: file.name || 'файл' });
+  return prep.then(function (f) {
+    if (f.blob.size > MAX_FILE) throw new Error('Файл больше 25 МБ: ' + f.name);
+    var hdr = { Authorization: 'Bearer ' + S.token, 'Content-Type': 'application/octet-stream', 'X-File-Type': f.type };
+    var okJson = function (r) { return r.json().catch(function () { return {}; }).then(function (j) { if (!r.ok) throw new Error(ERR[j.error] || 'Не удалось загрузить файл'); return j; }); };
+    var send = function (a, from) {
+      if (from >= f.blob.size) return a;
+      return net('/attachments/' + a.id + '/append?offset=' + from, { method: 'POST', headers: hdr, body: f.blob.slice(from, from + CHUNK) }, 120000).then(okJson).then(function (x) { return send(a, x.received); });
+    };
+    return net('/requests/' + requestId + '/attachments?name=' + encodeURIComponent(f.name) + '&total=' + f.blob.size, { method: 'POST', headers: hdr, body: f.blob.slice(0, CHUNK) }, 120000)
+      .then(okJson).then(function (a) { return send(a, a.received); }).then(function (a) { return { id: a.id, kind: /^video/.test(f.type) ? 'video' : /^image/.test(f.type) ? 'photo' : 'file', url: URL.createObjectURL(f.blob) }; });
+  });
+}
 
 route();
