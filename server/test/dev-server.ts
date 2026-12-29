@@ -32,7 +32,8 @@ endstream endobj
 5 0 obj<</Type/Font/Subtype/Type1/BaseFont/Helvetica>>endobj
 trailer<</Root 1 0 R>>`);
 const msPrint: MsPrint = {
-  forms: async (d) => (d === 'demand' ? ['Расходная накладная', 'ТОРГ-12', 'УПД', 'Сборочный лист'] : ['Заказ (с лого, без печати и подписи)', 'Курьерам', 'Сборщикам']).map((name, i) => ({ id: `${d}${i}`, name, meta: {} })),
+  forms: async (d) => (d === 'invoiceout' ? ['Накладная без печати и подписи', 'Счет на оплату'] : d === 'demand' ? ['Расходная накладная', 'ТОРГ-12', 'УПД', 'Сборочный лист'] : ['Заказ (с лого, без печати и подписи)', 'Курьерам', 'Сборщикам']).map((name, i) => ({ id: `${d}${i}`, name, meta: {} })),
+  invoices: async () => ({ orderSum: 33800, invoices: [{ id: 'dev-inv', name: '01131', sum: 40560 }] }),
   pdf: async (d, id) => pdfText(`${d} ${id}`.replace(/[^\x20-\x7e]/g, '')),
 };
 const app = buildApp({ db, pepper: 'dev', trustProxy: 0, ms, msPrint, logger: false, geocode });

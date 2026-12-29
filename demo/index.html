@@ -3221,15 +3221,15 @@ var CRM = (function () {
   });
 
   // ---------- документы: печатные формы МойСклад ----------
-  var FM = { key: null, docs: null };
+  var FM = { key: null, docs: null, at: 0 };
   function fmKey(r) { return r.id + ':' + r.status + ':' + (r.msOrder || '') + ':' + (r.shipments || []).length; }
   function formsHtml(r) {
     var docs = FM.key === fmKey(r) ? FM.docs : null;
     if (!docs || !docs.length) return '';
     var send = S.me.role !== 'picker' && ['assembly', 'partial', 'shipped'].indexOf(r.status) >= 0;
     return '<h2>Документы</h2>' + docs.map(function (d) {
-      return '<div class="card doc" style="margin-bottom:8px"><b>' + esc(d.title) + '</b><div class="row" style="margin-top:8px;gap:8px;flex-wrap:wrap">' +
-        '<select class="inp" data-form-sel="' + esc(d.key) + '" style="flex:1 1 200px;min-width:0">' + d.forms.map(function (f) { return '<option value="' + esc(f.id) + '" data-ext="' + (f.forCustomer ? 1 : 0) + '">' + esc(f.name) + (f.forCustomer ? '' : ' (не для заказчика)') + '</option>'; }).join('') + '</select>' +
+      return '<div class="card doc" style="margin-bottom:8px"' + (d.sum === undefined ? '' : ' data-sum="' + d.sum + '" data-order-sum="' + d.orderSum + '"') + '><b>' + esc(d.title) + '</b>' + (d.sum === undefined ? '' : ' <span class="xs">на сумму ' + money(d.sum) + '</span>') + '<div class="row" style="margin-top:8px;gap:8px;flex-wrap:wrap">' +
+        '<select class="inp" data-form-sel="' + esc(d.key) + '" style="flex:1 1 200px;min-width:0">' + d.forms.map(function (f) { return '<option value="' + esc(f.id) + '" data-ext="' + (f.forCustomer ? 1 : 0) + '">' + esc(f.name) + (f.vat ? ' (с НДС)' : f.forCustomer ? '' : ' (внутренний)') + '</option>'; }).join('') + '</select>' +
         '<button class="btn sm pri" data-form-act="print" data-doc="' + esc(d.key) + '">Открыть и напечатать</button>' +
         (send ? '<button class="btn sm" data-form-act="send" data-doc="' + esc(d.key) + '">Отправить заказчику</button>' : '') + '</div></div>';
     }).join('');
@@ -3240,8 +3240,10 @@ var CRM = (function () {
   }
   function loadForms(r) {
     var k = fmKey(r);
-    if (FM.key === k) { document.querySelectorAll('[data-form-sel]').forEach(syncSend); return; }
-    FM.key = k; FM.docs = null;
+    // Счёт могли выставить в МойСклад уже после открытия заявки, поэтому список через минуту обновляем.
+    if (FM.key === k && Date.now() - FM.at < 60000) { document.querySelectorAll('[data-form-sel]').forEach(syncSend); return; }
+    if (FM.key !== k) FM.docs = null;
+    FM.key = k; FM.at = Date.now();
     if (!r.msOrder && !(r.shipments || []).length) return;
     api('GET', '/requests/' + r.id + '/forms').then(function (l) {
       if (FM.key !== k) return;
@@ -3257,7 +3259,10 @@ var CRM = (function () {
     var done = function () { t.disabled = false; };
     if (t.getAttribute('data-form-act') === 'send') {
       var name = sel.options[sel.selectedIndex].textContent;
-      return ask('Отправить заказчику «' + name + '»? PDF придёт ему в переписку.', { ok: 'Отправить' }).then(function (y) {
+      var card = t.closest('.doc'), sum = Number(card.getAttribute('data-sum')), os = Number(card.getAttribute('data-order-sum'));
+      // Сумма счёта отличается от заказа — менеджер должен видеть это до отправки: в переписке документ увидят все люди заказчика.
+      var diff = card.hasAttribute('data-sum') && Math.abs(sum - os) >= 0.01 ? 'Внимание: сумма счёта ' + money(sum) + ', а заказа ' + money(os) + '. Счёт увидят все сотрудники заказчика в этой заявке.' : '';
+      return ask('Отправить заказчику «' + name + '»? PDF придёт ему в переписку.', { ok: 'Отправить', text: diff }).then(function (y) {
         if (!y) return;
         t.disabled = true;
         return api('POST', '/requests/' + id + '/print/send', body).then(function () { toast('Документ отправлен заказчику'); S.chat = null; loadChat(true); }).catch(fail).then(done);
@@ -3300,7 +3305,7 @@ var CRM = (function () {
       'Заказчик забыл пароль: «Клиенты» → «Люди и пароли» → код сброса. Отправьте код заказчику в WhatsApp, он действует сутки.',
       '<b>Сводка:</b> деньги за период, воронка, скорость ответа, зависшие заявки и клиенты, которые давно не заказывали. О зависшей заявке напоминание приходит само (днём).',
       '<b>Долги:</b> по отгрузкам МойСклад, красный — неделя и больше без оплаты.',
-      '<b>Документы:</b> в заявке после подтверждения — блок «Документы»: формы заказа и отгрузок из МойСклад. «Открыть и напечатать» — на бумагу, «Отправить заказчику» — PDF в переписку. Внутренние формы («Сборщикам», «Курьерам») заказчику не отправить, а УПД и ТОРГ-12 — только при отметке «счёт с НДС».',
+      '<b>Документы:</b> в заявке после подтверждения — заказ покупателя, счета заказчику и отгрузки из МойСклад. «Открыть и напечатать» — на бумагу, «Отправить заказчику» — PDF в переписку. Листы сборки и курьеру заказчику не отправить, а документы с НДС — только при отметке «счёт с НДС». Если сумма счёта отличается от заказа, приложение предупредит перед отправкой.',
       '<b>Претензии:</b> о новой придёт уведомление. «Взять в работу» → «Решить» (напишите, как решили: замена, допоставка, скидка) или «Отклонить» с причиной. Заказчик получит ответ. Претензию со слов клиента по телефону можно завести самому: «Претензия от клиента» в заявке.',
     ]],
     ['admin', 'Руководитель (админ)', [

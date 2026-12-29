@@ -7,16 +7,49 @@ import { parseId } from './routes-companies.js';
 import { companyInfo, loadRequest, requestInfo, type RequestRow } from './routes-requests.js';
 import { addHistory, customersOfCompany, notifyUsers } from './services.js';
 
-/**
- * Печатные формы: печатает сам МойСклад по своим шаблонам, приложение только берёт готовый PDF.
- * Формы счёта покупателю сюда намеренно не входят (см. CLAUDE.md, «ОТКАЗАНО»).
- */
+/** Печатные формы: печатает сам МойСклад по своим шаблонам, приложение только берёт готовый PDF и даёт ему понятное название. */
 
-/** Заказчику можно отправить только эти формы. Всё незнакомое — внутреннее (в «Сборщикам», например, видны поставщики). */
-export const customerForm = (name: string, vatInvoice: boolean): boolean =>
-  /^(заказ|расходная накладная|транспортная накладная)(?![а-яё])/i.test(name.trim()) ||
-  // В этих формах печатается НДС: только клиентам, которые берут счёт с НДС, остальным НДС не показываем.
-  (vatInvoice && /^(торг-12|упд|товарный чек|акт)(?![а-яё])/i.test(name.trim()));
+/**
+ * Простые названия вместо технических (просьба хозяина 29.12.2026): так документ называется в списке, в имени файла,
+ * в переписке, истории и уведомлениях. customer — можно ли отправить заказчику: 'vat' — только если он берёт счёт с НДС
+ * (в форме печатается НДС, остальным его не показываем). Незнакомый шаблон остаётся со своим именем и считается внутренним.
+ */
+type Label = { title: string; customer: boolean | 'vat' };
+const LABELS: Record<MsFormDoc, [RegExp, string, boolean | 'vat'][]> = {
+  customerorder: [
+    [/^заказ \(с лого.*с фото\)$/, 'Заказ покупателя с фото', true],
+    [/^заказ \(с лого/, 'Заказ покупателя', true],
+    [/^заказ \(без лого/, 'Заказ покупателя без логотипа', true],
+    [/^курьерам$/, 'Лист курьеру', false],
+    [/^сборщикам$/, 'Лист сборки', false],
+  ],
+  invoiceout: [
+    [/^накладная без печати и подписи с фото$/, 'Счёт заказчику с фото', true],
+    [/^накладная без печати и подписи$/, 'Счёт заказчику', true],
+    [/^счет на оплату со скидкой$/, 'Счёт на оплату со скидкой', 'vat'],
+    [/^счет на оплату$/, 'Счёт на оплату', 'vat'],
+    [/^счет покупателю с печатью/, 'Счёт на оплату с печатью и подписью', 'vat'],
+    [/^счет покупателю с qr$/, 'Счёт на оплату с QR-кодом', 'vat'],
+  ],
+  demand: [
+    [/^расходная накладная$/, 'Накладная по отгрузке', 'vat'],
+    [/^торг-12$/, 'Товарная накладная', 'vat'],
+    [/^упд$/, 'Передаточный документ', 'vat'],
+    [/^упд \(без прослеживаемости\)$/, 'Передаточный документ без прослеживаемости', 'vat'],
+    [/^акт$/, 'Акт', 'vat'],
+    [/^товарный чек$/, 'Товарный чек', 'vat'],
+    [/^транспортная накладная \(с/, 'Транспортная накладная новая', true],
+    [/^транспортная накладная$/, 'Транспортная накладная', true],
+    [/^сборочный лист$/, 'Лист сборки по отгрузке', false],
+    [/^коды маркировки/, 'Коды маркировки', false],
+  ],
+};
+export function formLabel(doc: MsFormDoc, name: string): Label {
+  const n = name.trim().toLowerCase().replace(/ё/g, 'е');
+  const hit = LABELS[doc].find(([re]) => re.test(n));
+  return hit ? { title: hit[1], customer: hit[2] } : { title: name.trim(), customer: false };
+}
+const canSend = (l: Label, vatInvoice: boolean): boolean => l.customer === true || (l.customer === 'vat' && vatInvoice);
 
 const TTL_MS = 10 * 60_000;
 const MAX_READY = 30;
@@ -38,13 +71,17 @@ export function registerPrintRoutes(app: FastifyInstance, deps: Deps, clock: () 
     return r;
   }
 
-  /** Документы заявки в МойСклад: заказ и отгрузки. */
-  async function docs(r: RequestRow): Promise<{ key: string; title: string; entity: MsFormDoc; msId: string }[]> {
+  /** Документы заявки в МойСклад: заказ, счета (их видят менеджер и админ) и отгрузки. */
+  type Doc = { key: string; title: string; number: string; entity: MsFormDoc; msId: string; sum?: number; orderSum?: number };
+  async function docs(u: AuthedUser, r: RequestRow): Promise<Doc[]> {
     const ships = (await db.query<{ id: number; number: string; ms_shipment_id: string }>(
       'SELECT id, number, ms_shipment_id FROM shipments WHERE request_id = $1 AND ms_shipment_id IS NOT NULL ORDER BY id', [r.id])).rows;
+    const inv = r.ms_order_id && (u.role === 'admin' || u.role === 'manager') ? await deps.msPrint!.invoices(r.ms_order_id) : null;
+    const num = r.ms_order_name ?? '';
     return [
-      ...(r.ms_order_id ? [{ key: 'order', title: `Заказ ${r.ms_order_name ?? ''}`.trim(), entity: 'customerorder' as const, msId: r.ms_order_id }] : []),
-      ...ships.map((s) => ({ key: `ship-${s.id}`, title: `Отгрузка ${s.number}`, entity: 'demand' as const, msId: s.ms_shipment_id })),
+      ...(r.ms_order_id ? [{ key: 'order', title: `Заказ покупателя ${num}`.trim(), number: num, entity: 'customerorder' as const, msId: r.ms_order_id }] : []),
+      ...(inv?.invoices ?? []).map((i) => ({ key: `invoice-${i.id}`, title: `Счёт заказчику ${i.name}`, number: i.name, entity: 'invoiceout' as const, msId: i.id, sum: i.sum, orderSum: inv!.orderSum })),
+      ...ships.map((s) => ({ key: `ship-${s.id}`, title: `Отгрузка ${s.number}`, number: s.number, entity: 'demand' as const, msId: s.ms_shipment_id })),
     ];
   }
 
@@ -52,14 +89,17 @@ export function registerPrintRoutes(app: FastifyInstance, deps: Deps, clock: () 
   const schema = {
     body: {
       type: 'object', required: ['doc', 'form'], additionalProperties: false,
-      properties: { doc: { type: 'string', maxLength: 40 }, form: { type: 'string', maxLength: 80 } },
+      properties: { doc: { type: 'string', maxLength: 80 }, form: { type: 'string', maxLength: 80 } },
     },
   };
 
-  async function find(r: RequestRow, b: Body) {
-    const doc = (await docs(r)).find((d) => d.key === b.doc);
+  async function find(u: AuthedUser, r: RequestRow, b: Body) {
+    const doc = (await docs(u, r)).find((d) => d.key === b.doc);
     const form = doc && (await deps.msPrint!.forms(doc.entity)).find((f) => f.id === b.form);
-    return doc && form ? { doc, form, name: `${form.name} — ${doc.title}.pdf`.replace(/[\\/:*?"<>|]/g, ' ') } : null;
+    if (!doc || !form) return null;
+    const label = formLabel(doc.entity, form.name);
+    const title = `${label.title} ${doc.number}`.trim();
+    return { doc, form, label, title, name: `${title}.pdf`.replace(/[\\/:*?"<>|]/g, ' ') };
   }
   const failed = (reply: FastifyReply, err: unknown) => {
     if (err instanceof MsError) return reply.code(502).send({ error: 'moysklad_failed', message: err.message });
@@ -71,9 +111,12 @@ export function registerPrintRoutes(app: FastifyInstance, deps: Deps, clock: () 
     if (!r) return reply;
     try {
       const out = [];
-      for (const d of await docs(r)) {
+      for (const d of await docs(req.user!, r)) {
         const forms = await deps.msPrint!.forms(d.entity);
-        out.push({ key: d.key, title: d.title, forms: forms.map((f) => ({ id: f.id, name: f.name, forCustomer: customerForm(f.name, r.vat_invoice) })) });
+        out.push({
+          key: d.key, title: d.title, ...(d.sum === undefined ? {} : { sum: d.sum, orderSum: d.orderSum }),
+          forms: forms.map((f) => { const l = formLabel(d.entity, f.name); return { id: f.id, name: l.title, forCustomer: canSend(l, r.vat_invoice), vat: l.customer === 'vat' }; }),
+        });
       }
       return out;
     } catch (err) { return failed(reply, err); }
@@ -85,7 +128,7 @@ export function registerPrintRoutes(app: FastifyInstance, deps: Deps, clock: () 
     const r = await printable(u, req.params.id, reply);
     if (!r) return reply;
     try {
-      const x = await find(r, req.body);
+      const x = await find(u, r, req.body);
       if (!x) return reply.code(404).send({ error: 'not_found' });
       const data = await deps.msPrint!.pdf(x.doc.entity, x.doc.msId, x.form);
       const now = clock().getTime();
@@ -122,9 +165,9 @@ export function registerPrintRoutes(app: FastifyInstance, deps: Deps, clock: () 
     if (!r) return reply;
     if (u.role === 'picker') return reply.code(403).send({ error: 'forbidden' }); // переписку с заказчиком кладовщик не ведёт
     try {
-      const x = await find(r, req.body);
+      const x = await find(u, r, req.body);
       if (!x) return reply.code(404).send({ error: 'not_found' });
-      if (!customerForm(x.form.name, r.vat_invoice)) return reply.code(422).send({ error: 'internal_form' });
+      if (!canSend(x.label, r.vat_invoice)) return reply.code(422).send({ error: 'internal_form' });
       // Цены заказчик видит только после отправки на подтверждение; заказ в МойСклад появляется ещё позже, но проверяем явно.
       if (!['assembly', 'partial', 'shipped'].includes(r.status)) return reply.code(409).send({ error: 'not_confirmed' });
       const data = await deps.msPrint!.pdf(x.doc.entity, x.doc.msId, x.form);
@@ -132,9 +175,9 @@ export function registerPrintRoutes(app: FastifyInstance, deps: Deps, clock: () 
         const a = (await q.query<{ id: number }>(
           `INSERT INTO attachments (request_id, uploader_id, kind, mime, name, size, data) VALUES ($1, $2, 'file', 'application/pdf', $3, $4, $5) RETURNING id`,
           [r.id, u.id, x.name, data.length, data])).rows[0]!;
-        await q.query('INSERT INTO messages (request_id, author_id, text, attachment_id) VALUES ($1, $2, $3, $4)', [r.id, u.id, x.doc.title, a.id]);
-        await addHistory(q, r.id, u.id, `${u.name} отправил(а) документ: ${x.doc.title}`);
-        await notifyUsers(q, await customersOfCompany(q, r.company_id), r.id, `Заявка №${r.id}: вам отправлен документ (${x.doc.title})`);
+        await q.query('INSERT INTO messages (request_id, author_id, text, attachment_id) VALUES ($1, $2, $3, $4)', [r.id, u.id, x.title, a.id]);
+        await addHistory(q, r.id, u.id, `${u.name} отправил(а) документ: ${x.title}`);
+        await notifyUsers(q, await customersOfCompany(q, r.company_id), r.id, `Заявка №${r.id}: вам отправлен документ (${x.title})`);
       });
       return { ok: true };
     } catch (err) { return failed(reply, err); }

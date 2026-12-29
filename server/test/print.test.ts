@@ -4,7 +4,7 @@ import type { FastifyInstance } from 'fastify';
 import { buildApp } from '../src/app.js';
 import type { Db } from '../src/db.js';
 import { MoySklad, MsPrinter, MsWriter } from '../src/moysklad.js';
-import { customerForm } from '../src/routes-print.js';
+import { formLabel } from '../src/routes-print.js';
 import { loginAs } from './auth-helper.js';
 import { createTestDb } from './db-helper.js';
 
@@ -17,6 +17,8 @@ const f = (async (url: string, init: RequestInit = {}) => {
   seen.push({ url, auth: 'Authorization' in ((init.headers ?? {}) as object), body: init.body ? JSON.parse(String(init.body)) : null });
   if (u.pathname.endsWith('/customerorder/metadata/customtemplate')) return Response.json({ rows: [tpl('z1', 'Заказ (с лого, без печати и подписи)'), tpl('z2', 'Сборщикам')] });
   if (u.pathname.endsWith('/demand/metadata/embeddedtemplate')) return Response.json({ rows: [tpl('d1', 'ТОРГ-12'), tpl('d2', 'Сборочный лист')] });
+  if (u.pathname.endsWith('/invoiceout/metadata/customtemplate')) return Response.json({ rows: [tpl('i1', 'Накладная без печати и подписи'), tpl('i2', 'Счет на оплату')] });
+  if (u.pathname.endsWith('/customerorder/ord-1')) return Response.json({ sum: 100000, invoicesOut: [{ id: 'inv-1', name: '01131', sum: 120000, applicable: true }, { id: 'inv-2', name: '01132', sum: 5, applicable: false }] });
   if (u.pathname.includes('/metadata/')) return Response.json({ rows: [] });
   if (u.pathname.endsWith('/export/')) return new Response(null, { status: 303, headers: { location: badHost ? 'https://evil.example/x.pdf' : 'https://print-prod.moysklad.ru/x.pdf' } });
   return new Response(new Uint8Array(PDF));
@@ -53,18 +55,23 @@ before(async () => {
 });
 after(async () => { await app.close(); await db.close(); });
 
-test('формы: заказ и отгрузка из МойСклад, внутренние помечены, счетов нет; чужим и заказчику закрыто', async () => {
+test('формы: заказ, счёт и отгрузка с понятными названиями, внутренние помечены; чужим и заказчику закрыто', async () => {
   const l = (await call(phil, 'GET', `/requests/${rq}/forms`)).json();
   assert.deepEqual(l.map((d: any) => [d.title, d.forms.map((x: any) => [x.name, x.forCustomer])]), [
-    ['Заказ 02401', [['Заказ (с лого, без печати и подписи)', true], ['Сборщикам', false]]],
-    ['Отгрузка 01980', [['ТОРГ-12', false], ['Сборочный лист', false]]],
+    ['Заказ покупателя 02401', [['Заказ покупателя', true], ['Лист сборки', false]]],
+    ['Счёт заказчику 01131', [['Счёт заказчику', true], ['Счёт на оплату', false]]],
+    ['Отгрузка 01980', [['Товарная накладная', false], ['Лист сборки по отгрузке', false]]],
   ]);
-  assert.ok(!seen.some((x) => x.url.includes('invoiceout')));
+  assert.deepEqual([l[1].sum, l[1].orderSum], [1200, 1000]);
+  // Кладовщику счета не показываем и не печатаем.
+  assert.deepEqual((await call(picker, 'GET', `/requests/${rq}/forms`)).json().map((d: any) => d.key.split('-')[0]), ['order', 'ship']);
+  assert.equal((await call(picker, 'POST', `/requests/${rq}/print`, { doc: 'invoice-inv-1', form: 'i1' })).statusCode, 404);
   assert.equal((await call(tanya, 'GET', `/requests/${rq}/forms`)).statusCode, 404);
   assert.equal((await call(ann, 'GET', `/requests/${rq}/forms`)).statusCode, 403);
   assert.equal((await call(ann, 'POST', `/requests/${rq}/print`, { doc: 'order', form: 'z2' })).statusCode, 403);
-  for (const n of ['Курьерам', 'Сборщикам', 'Сборочный лист', 'Актуальная закупка', 'Новый шаблон', 'Накладная без печати и подписи']) assert.equal(customerForm(n, true), false, n);
-  assert.equal(customerForm('Расходная накладная', false), true);
+  for (const n of ['Курьерам', 'Сборщикам', 'Новый шаблон', 'Накладная без печати и подписи']) assert.equal(formLabel('customerorder', n).customer, false, n);
+  assert.deepEqual(formLabel('demand', 'ТОРГ-12'), { title: 'Товарная накладная', customer: 'vat' });
+  assert.deepEqual(formLabel('customerorder', 'Новый шаблон'), { title: 'Новый шаблон', customer: false });
 });
 
 test('печать: PDF частями, только тому, кто его запросил; токен на файловый сервер не уходит', async () => {
@@ -87,13 +94,17 @@ test('печать: PDF частями, только тому, кто его з�
 test('электронная форма: заказчик получает PDF в переписку, внутреннюю отправить нельзя', async () => {
   assert.equal((await call(phil, 'POST', `/requests/${rq}/print/send`, { doc: 'order', form: 'z2' })).json().error, 'internal_form');
   assert.equal((await call(picker, 'POST', `/requests/${rq}/print/send`, { doc: 'order', form: 'z1' })).statusCode, 403);
-  const ship = (await call(phil, 'GET', `/requests/${rq}/forms`)).json()[1].key;
+  const ship = (await call(phil, 'GET', `/requests/${rq}/forms`)).json()[2].key;
+  assert.equal((await call(phil, 'POST', `/requests/${rq}/print/send`, { doc: 'invoice-inv-1', form: 'i1' })).statusCode, 200);
+  const inv = (await call(ann, 'GET', `/requests/${rq}/messages`)).json().at(-1);
+  assert.deepEqual([inv.text, inv.attachment.name], ['Счёт заказчику 01131', 'Счёт заказчику 01131.pdf']);
+  assert.ok((await call(ann, 'GET', `/requests/${rq}`)).json().history.some((h: any) => /отправил\(а\) документ: Счёт заказчику 01131/.test(h.text)));
   // ТОРГ-12 печатает НДС: только тем, кто берёт счёт с НДС.
   assert.equal((await call(phil, 'POST', `/requests/${rq}/print/send`, { doc: ship, form: 'd1' })).json().error, 'internal_form');
   await db.query('UPDATE requests SET vat_invoice = true WHERE id = $1', [rq]);
   assert.equal((await call(phil, 'POST', `/requests/${rq}/print/send`, { doc: ship, form: 'd1' })).statusCode, 200);
   const m = (await call(ann, 'GET', `/requests/${rq}/messages`)).json().at(-1);
-  assert.equal(m.attachment.name, 'ТОРГ-12 — Отгрузка 01980.pdf');
+  assert.equal(m.attachment.name, 'Товарная накладная 01980.pdf');
   assert.deepEqual((await call(ann, 'GET', `/attachments/${m.attachment.id}`)).rawPayload, PDF);
   assert.ok((await call(ann, 'GET', '/notifications')).json().some((n: any) => /вам отправлен документ/.test(n.text)));
 });

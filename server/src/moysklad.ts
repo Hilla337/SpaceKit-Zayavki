@@ -353,17 +353,29 @@ export interface MsEvents {
 
 // ---------------- Печатные формы ----------------
 
-/** Документы, которые печатаем. Счёт покупателю сюда не добавлять: см. routes-print.ts. */
-export type MsFormDoc = 'customerorder' | 'demand';
+/** Документы, которые печатаем. */
+export type MsFormDoc = 'customerorder' | 'demand' | 'invoiceout';
+/** Проведённые счета по заказу; суммы в рублях. */
+export interface MsInvoices { orderSum: number; invoices: { id: string; name: string; sum: number }[] }
 export interface MsForm { id: string; name: string; meta: unknown }
 export interface MsPrint {
   forms(doc: MsFormDoc): Promise<MsForm[]>;
   pdf(doc: MsFormDoc, id: string, form: MsForm): Promise<Buffer>;
+  invoices(orderId: string): Promise<MsInvoices>;
 }
 
 export class MsPrinter implements MsPrint {
   private cache = new Map<MsFormDoc, { at: number; forms: MsForm[] }>();
   constructor(private readonly ms: MoySklad) {}
+
+  async invoices(orderId: string): Promise<MsInvoices> {
+    const o = await this.ms.get<{ sum?: number; invoicesOut?: { id: string; name: string; sum?: number; applicable?: boolean }[] }>(
+      `/entity/customerorder/${encodeURIComponent(orderId)}?expand=invoicesOut`);
+    return {
+      orderSum: (o.sum ?? 0) / 100,
+      invoices: (o.invoicesOut ?? []).filter((i) => i.applicable !== false).map((i) => ({ id: i.id, name: i.name, sum: (i.sum ?? 0) / 100 })),
+    };
+  }
 
   /** Свои шаблоны первыми, затем встроенные. Список помним 10 минут. */
   async forms(doc: MsFormDoc): Promise<MsForm[]> {
