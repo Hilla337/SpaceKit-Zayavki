@@ -3,6 +3,7 @@ import { canViewRequest } from './access.js';
 import type { AuthedUser, Deps } from './app.js';
 import type { Queryable } from './db.js';
 import { parseId } from './routes-companies.js';
+import { addressOf } from './routes-logistics.js';
 import { MsError } from './moysklad.js';
 import { MsPrecondition, pushOrder } from './ms-orders.js';
 import { addHistory, customersOfCompany, notifyCustomers, notifyUsers, staffOfCompany } from './services.js';
@@ -367,29 +368,61 @@ export function registerRequestRoutes(app: FastifyInstance, deps: Deps): void {
       scope += ` AND r.status::text = $${params.length}`;
     }
 
+    // Непрочитанные сообщения считаем тем, кто ведёт переписку: заказчику и менеджеру.
+    let unread = '0';
+    if (u.role === 'customer' || u.role === 'manager') {
+      params.push(u.id);
+      const me = `$${params.length}`;
+      unread = `(SELECT count(*)::int FROM messages m WHERE m.request_id = r.id AND m.author_id <> ${me} AND m.deleted_at IS NULL
+                 AND m.id > COALESCE((SELECT cr.last_read_id FROM chat_reads cr WHERE cr.request_id = r.id AND cr.user_id = ${me}), 0))`;
+    }
     const rows = await db.query<{
       id: number;
       status: RequestStatus;
       company_id: number;
       company_name: string;
       manager_id: number | null;
+      manager_name: string | null;
       created_at: Date;
       updated_at: Date;
       items_count: number;
+      total: string | null;
+      show_prices_early: boolean;
+      want_date: string | null;
+      want_window: string | null;
+      unread: number;
+      jk: string | null;
+      street: string | null;
+      house: string | null;
+      entrance: string | null;
+      floor: string | null;
+      apt: string | null;
     }>(
-      `SELECT r.id, r.status, r.company_id, c.name AS company_name, c.manager_id, r.created_at, r.updated_at,
-              (SELECT count(*)::int FROM request_items i WHERE i.request_id = r.id) AS items_count
-       FROM requests r JOIN companies c ON c.id = r.company_id
+      `SELECT r.id, r.status, r.company_id, c.name AS company_name, c.manager_id, mg.name AS manager_name, c.show_prices_early,
+              r.created_at, r.updated_at, to_char(r.want_date, 'YYYY-MM-DD') AS want_date, r.want_window,
+              it.n AS items_count, it.total, ${unread} AS unread, o.jk, o.street, o.house, o.entrance, o.floor, o.apt
+       FROM requests r
+       JOIN companies c ON c.id = r.company_id
+       LEFT JOIN users mg ON mg.id = c.manager_id
+       LEFT JOIN objects o ON o.id = r.object_id
+       LEFT JOIN LATERAL (SELECT count(*)::int AS n, sum(round(i.price * i.qty, 2)) AS total FROM request_items i WHERE i.request_id = r.id) it ON true
        WHERE ${scope}
-       ORDER BY r.updated_at DESC, r.id DESC LIMIT 200`,
+       ORDER BY r.updated_at DESC, r.id DESC LIMIT 1000`,
       params,
     );
+    const money = u.role === 'admin' || u.role === 'manager' || u.role === 'customer';
     return rows.rows.map((r) => ({
       id: r.id,
       status: r.status,
       companyId: r.company_id,
       companyName: r.company_name,
-      ...(u.role === 'customer' ? {} : { managerId: r.manager_id }),
+      ...(u.role === 'customer' ? {} : { managerId: r.manager_id, managerName: r.manager_name }),
+      address: addressOf(r),
+      wantDate: r.want_date,
+      wantWindow: r.want_window,
+      // Заказчик видит сумму по тем же правилам, что и цены в заявке; складу и логисту деньги не показываем.
+      ...(money && (u.role !== 'customer' || r.show_prices_early || PRICE_STATUSES.includes(r.status)) ? { total: r.total === null ? null : Number(r.total) } : {}),
+      unread: r.unread,
       itemsCount: r.items_count,
       createdAt: r.created_at,
       updatedAt: r.updated_at,

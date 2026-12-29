@@ -117,6 +117,17 @@ test('прочитано: галочки появляются, когда вто
   assert.equal((await list(ann)).find((x) => x.id === m.id).read, true);
 });
 
+test('список заявок показывает непрочитанные: чужие сообщения считаются, свои нет, после открытия переписки ноль', async () => {
+  const unread = async (t: string) => (await call(t, 'GET', '/requests')).json().find((x: { id: number }) => x.id === reqId).unread;
+  await list(phil); await list(ann);
+  await call(ann, 'POST', `/requests/${reqId}/messages`, { text: 'раз' });
+  await call(ann, 'POST', `/requests/${reqId}/messages`, { text: 'два' });
+  assert.equal(await unread(phil), 2);
+  assert.equal(await unread(ann), 0);
+  await list(phil);
+  assert.equal(await unread(phil), 0);
+});
+
 test('список менеджеров для переназначения — только админу', async () => {
   const r = await call(admin, 'GET', '/staff/managers');
   assert.equal(r.statusCode, 200);

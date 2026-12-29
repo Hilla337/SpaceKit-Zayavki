@@ -205,6 +205,13 @@ test('заказчик не видит цен до подтверждения, �
   assert.equal(staffView.items[1].suggest[0].skuId, 2);
   const customerView = (await call(ann, 'GET', `/requests/${reqId}`)).json();
   assert.equal('price' in customerView.items[0], false);
+  // Список заявок: сумму видит менеджер, а заказчик — только вместе с ценами; кто его ведёт, список не говорит.
+  const row = async (t: string) => (await call(t, 'GET', '/requests')).json().find((x: { id: number }) => x.id === reqId);
+  const mine = await row(phil), hers = await row(ann);
+  assert.equal(mine.total, 9000);
+  assert.ok(mine.address.includes(objectOk.street));
+  assert.equal('total' in hers, false);
+  assert.equal('managerName' in hers, false);
   assert.equal('suggest' in customerView.items[1], false);
   assert.equal(customerView.total, undefined);
   assert.equal('matchState' in customerView.items[0], false);

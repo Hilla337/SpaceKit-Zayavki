@@ -101,7 +101,7 @@ h2{font-size:12px;text-transform:uppercase;letter-spacing:.7px;color:var(--mute)
 .tabs button{border:0;background:none;padding:7px 11px;border-radius:6px;cursor:pointer;color:var(--mute);font-weight:400;transition:background .2s,color .2s}
 .tabs button:hover{color:var(--ink)}
 .tabs button.on{background:var(--card);color:var(--ink);box-shadow:var(--shadow)}
-table{width:100%;border-collapse:collapse}
+table{width:100%;border-collapse:collapse;font-size:inherit}
 td,th{text-align:left;padding:9px 6px;border-bottom:1px solid var(--line);vertical-align:top}
 th{font-size:12px;color:var(--mute);font-weight:400}
 tr:last-child td{border-bottom:0}
@@ -300,6 +300,83 @@ a.btn.acc{color:#fff}
 .by-f .inp{width:100%;margin-top:2px}
 .by-it.off .by-f{display:none}
 .by-w{color:var(--bad);margin-left:28px}
+
+/* --- компьютер: вся ширина монитора, таблицы, чат целиком на экране --- */
+.mob{display:none}
+.lhead{flex-wrap:wrap;margin-bottom:12px}
+.lhead h1{margin:0}
+.find{width:320px;max-width:100%;padding:8px 11px}
+.inp.slim{padding:5px 8px;font-size:13px}
+select.inp.slim{width:auto;max-width:100%}
+.nb{display:inline-block;min-width:18px;padding:0 5px;border-radius:9px;background:var(--acc);color:#fff;font-size:11px;font-weight:500;line-height:18px;text-align:center}
+.lt-card{padding:0}
+.lt-card:has(.lt:not(.still)){overflow:hidden}
+.di .tag{white-space:nowrap}
+.lt td{vertical-align:middle;padding:9px 12px}
+.lt th{padding:9px 12px;white-space:nowrap}
+.lt th button{border:0;background:none;padding:0;color:inherit;cursor:pointer;font-weight:400}
+.lt th button:hover,.lt th button.on{color:var(--ink)}
+.lt a{color:inherit;text-decoration:none}
+.lt:not(.still) tbody tr{cursor:pointer;transition:background .15s}
+.lt:not(.still) tbody tr:hover{background:#fff}
+.lt.still tbody tr:last-child td,.lt.still tbody tr:only-child td{border-bottom:1px solid var(--line)}
+.lt.still tbody:last-child tr:last-child td{border-bottom:0}
+.lt .subrow td{padding:0 12px;border-bottom:1px solid var(--line)}
+.lt tbody tr:has(+.subrow) td{border-bottom:0}
+.lt .acts{justify-content:flex-end}
+.lt .c-cp{min-width:240px}
+.dd div.cur{background:var(--accs)}
+.rq-h{flex-wrap:wrap;gap:12px}
+.rq-h h1{margin:0}
+.ie-f{margin-top:8px}
+.ie-s>*+*{margin-top:4px}
+.ie-s{margin-top:4px}
+.di{display:flex;flex-wrap:wrap;gap:6px 10px;align-items:center}
+.di .nm{flex:1 1 calc(100% - 60px)}
+@media(min-width:821px){
+  .top .in,.wrap.wide{max-width:1480px;padding-left:24px;padding-right:24px}
+  .wrap{padding-top:16px;padding-bottom:40px}
+  .wrap.mid{max-width:1180px}
+  .lg-kpis{grid-template-columns:repeat(auto-fit,minmax(170px,1fr))}
+  .two.req{grid-template-columns:minmax(0,1.5fr) minmax(360px,1fr);gap:24px}
+  .two.req.nochat{grid-template-columns:minmax(0,1000px)}
+  .two.new2{grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);gap:24px}
+  .two.day2{gap:24px}
+  .req>div>h2:first-child,.new2>div>h2:first-child,.day2>div>h2:first-child{margin-top:4px}
+  /* сообщение сверху: внизу оно закрывало бы кнопки и итог */
+  .toast{bottom:auto;top:62px;transform:translate(-50%,-16px)}
+  .side{position:sticky;top:66px}
+  .side .chatbox{position:relative;top:auto;height:calc(100vh - 106px);min-height:380px}
+  /* позиция при подборе: слева товар, справа поиск и цена */
+  .ie{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:2px 16px;padding:10px 12px}
+  .ie-f{grid-column:2;grid-row:1/3;margin:0;align-self:center}
+  .ie-s{grid-column:1;margin:0}
+  .ie-s .sugg{max-width:none}
+  /* главные кнопки всегда под рукой, даже если в заявке сорок позиций */
+  .btns.stick{position:sticky;bottom:0;z-index:4;background:var(--bg);padding:10px 0;margin-top:6px;border-top:1px solid var(--line)}
+  .di{flex-wrap:nowrap}
+  .di .nm{flex:1 1 auto;min-width:0}
+  .di>.btn{order:9}
+  .day2 .lg-veh{position:sticky;bottom:0;background:var(--card);padding-bottom:10px;border-top:1px solid var(--line)}
+}
+@media(max-width:820px){
+  .mob{display:inline}
+  .find{width:100%;order:9}
+  .lt thead{display:none}
+  .lt,.lt tbody{display:block}
+  .lt tr{display:flex;flex-wrap:wrap;gap:4px 10px;align-items:center;padding:12px 14px;border-bottom:1px solid var(--line)}
+  .lt tbody:last-child tr:last-child{border-bottom:0}
+  .lt td{display:block;padding:0;border:0!important;text-align:left}
+  .lt td:empty{display:none}
+  .lt .c-name{order:2;flex:1 1 100%}
+  .lt .c-updatedAt{margin-left:auto}
+  .lt .c-want,.lt .c-itemsCount,.lt .c-total,.lt .c-managerName{order:3;font-size:13px}
+  .lt.still td:first-child{flex:1 1 100%}
+  .lt .c-cp{flex:1 1 100%;min-width:0}
+  .lt .subrow{padding:0 14px}
+  .lt .subrow td{padding:0}
+  .lt .acts{justify-content:flex-start;flex-wrap:wrap}
+}
 
 body{min-height:100vh}
 .demo-chip{position:fixed;right:max(12px,env(safe-area-inset-right,0px));bottom:max(12px,env(safe-area-inset-bottom,0px));z-index:65;display:flex;gap:6px;align-items:center;background:var(--card);border:1px solid var(--line);border-radius:14px;padding:6px 8px;box-shadow:var(--shadow);font-size:12px;color:var(--mute)}
@@ -861,6 +938,17 @@ function matchIndex() {
     }
     return x;
   }
+  function listAddr(o) {
+    return o ? [o.jk ? 'ЖК ' + o.jk : '', [o.street, o.house].filter(Boolean).join(', '), o.entrance ? 'подъезд ' + o.entrance : '', o.floor ? 'этаж ' + o.floor : '', o.apt ? 'кв. ' + o.apt : ''].filter(Boolean).join(', ') : '';
+  }
+  function listSum(r) {
+    var l = D.items.filter(function (i) { return i.requestId === r.id && i.price != null; });
+    return l.length ? Math.round(l.reduce(function (a, i) { return a + i.price * i.qty; }, 0) * 100) / 100 : null;
+  }
+  function listUnread(u, r) {
+    var rd = D.reads.filter(function (x) { return x.requestId === r.id && x.userId === u.id; })[0], last = rd ? rd.last : 0;
+    return D.messages.filter(function (m) { return m.requestId === r.id && m.authorId !== u.id && !m.deleted && !m.deletedAt && m.id > last; }).length;
+  }
   function presentRequest(u, r) {
     var c = company(r.companyId), staff = u.role !== 'customer', prices = staff || PRICE_ST.indexOf(r.status) >= 0;
     var items = D.items.filter(function (i) { return i.requestId === r.id; });
@@ -1019,7 +1107,11 @@ function matchIndex() {
       if (u.status !== 'approved') throw E(403, 'forbidden');
       return D.requests.filter(function (r) { return canViewRequest(u, r); }).sort(function (a, b) { return b.updatedAt < a.updatedAt ? -1 : 1; }).map(function (r) {
         var c = company(r.companyId);
-        return { id: r.id, status: r.status, companyId: c.id, companyName: c.name, managerId: c.managerId, itemsCount: D.items.filter(function (i) { return i.requestId === r.id; }).length, createdAt: r.createdAt, updatedAt: r.updatedAt };
+        return { id: r.id, status: r.status, companyId: c.id, companyName: c.name, managerId: c.managerId, managerName: c.managerId ? (byId(D.users, c.managerId) || {}).name : null,
+          address: listAddr(r.objectId ? byId(D.objects, r.objectId) : null), wantDate: r.wantDate || null, wantWindow: r.wantWindow || null,
+          total: u.role === 'picker' || (u.role === 'customer' && PRICE_ST.indexOf(r.status) < 0) ? undefined : listSum(r),
+          unread: u.role === 'customer' || u.role === 'manager' ? listUnread(u, r) : 0,
+          itemsCount: D.items.filter(function (i) { return i.requestId === r.id; }).length, createdAt: r.createdAt, updatedAt: r.updatedAt };
       });
     }],
     ['POST', /^\/requests$/, function (q, u) {
@@ -1834,6 +1926,7 @@ function renderTop() {
   if (me && me.status === 'approved') {
     var cur = location.hash || '#/';
     if (me.role === 'logist' && cur === '#/') cur = '#/log';
+    if (cur.indexOf('#/r/') === 0) cur = me.role === 'logist' ? '#/log' : '#/';
     var nav = me.role === 'driver' || me.role === 'logist' ? [] : [['#/', me.role === 'picker' ? 'Сборка' : 'Заявки']];
     if (me.role === 'customer') nav.push(['#/new', 'Новая заявка']);
     if (isStaff()) nav.push(['#/companies', 'Клиенты']);
@@ -1866,6 +1959,7 @@ function pollNotes() {
     var after = l.filter(function (n) { return !n.read; }).length;
     if (after > before && before >= 0 && S._notesLoaded) toast(l[0].text);
     S._notesLoaded = true;
+    refreshList();
   }).catch(function () {}).then(function () { notesTimer = setTimeout(pollNotes, 20000); });
 }
 
@@ -1935,24 +2029,73 @@ function viewSettings() {
 }
 
 // ---------- список заявок ----------
+var LIST_ST = [['active', 'Создано', ['new', 'work', 'confirm']], ['new', 'Новые', ['new']], ['work', 'В обработке', ['work']], ['confirm', 'На подтверждении', ['confirm']], ['floor', 'Сборка', ['assembly', 'partial']], ['done', 'Закрытые', ['shipped', 'cancelled']], ['all', 'Все', null]];
+var LIST_COLS = [['id', '№'], ['name', 'Клиент и объект'], ['status', 'Статус'], ['want', 'Доставка'], ['itemsCount', 'Позиций', 1], ['total', 'Сумма', 1], ['managerName', 'Менеджер'], ['updatedAt', 'Изменена', 1]];
+var ST_ORDER = ['new', 'work', 'confirm', 'assembly', 'partial', 'shipped', 'cancelled'];
 function viewList() {
-  var role = S.me.role, tab = S.listTab || (role === 'customer' ? 'all' : role === 'picker' ? 'all' : 'active');
   $('app').innerHTML = '<div class="wrap wide loading"><div class="skel"></div><div class="skel"></div><div class="skel"></div></div>';
   api('GET', '/requests').then(function (rows) {
-    var groups = role === 'customer' || role === 'picker'
-      ? [['all', 'Все', null]]
-      : [['active', 'Создано', ['new', 'work', 'confirm']], ['new', 'Новые', ['new']], ['work', 'В обработке', ['work']], ['confirm', 'На подтверждении', ['confirm']], ['floor', 'Сборка', ['assembly', 'partial']], ['done', 'Закрытые', ['shipped', 'cancelled']], ['all', 'Все', null]];
-    var g = groups.filter(function (x) { return x[0] === tab; })[0] || groups[0];
-    var list = rows.filter(function (r) { return !g[2] || g[2].indexOf(r.status) >= 0; });
-    var h = '<div class="wrap wide"><div class="row"><h1 class="sp">' + (role === 'picker' ? 'Сборка и отгрузка' : 'Заявки') + '</h1>' + (role === 'customer' ? '<button class="btn pri" data-go="#/new">' + ic('plus') + 'Новая заявка</button>' : '') + '</div>';
-    if (groups.length > 1) h += '<div class="tabs">' + groups.map(function (x) { var c = rows.filter(function (r) { return !x[2] || x[2].indexOf(r.status) >= 0; }).length; return '<button data-act="listTab" data-tab="' + x[0] + '" class="' + (x[0] === g[0] ? 'on' : '') + '">' + x[1] + ' <span class="xs">' + c + '</span></button>'; }).join('') + '</div>';
-    h += '<div class="list">' + (list.length ? list.map(function (r) {
-      return '<div class="card" data-go="#/r/' + r.id + '"><div class="row"><b>№' + r.id + '</b>' + pill(r.status) + '<span class="sp"></span><span class="xs">' + when(r.updatedAt) + '</span></div>' +
-        '<div class="s">' + (role !== 'customer' ? esc(r.companyName) + ' · ' : '') + r.itemsCount + ' поз.' + (role === 'manager' && r.managerId === null ? ' · <span class="tag warn">клиент не распределён</span>' : '') + '</div></div>';
-    }).join('') : '<div class="empty">' + (role === 'customer' ? 'Заявок пока нет. Нажмите «Новая заявка»' : 'Здесь пусто') + '</div>') + '</div></div>';
-    $('app').innerHTML = h;
+    var role = S.me.role;
+    S.rows = rows; S.rowsSig = JSON.stringify(rows);
+    $('app').innerHTML = '<div class="wrap wide"><div class="row lhead"><h1>' + (role === 'picker' ? 'Сборка и отгрузка' : 'Заявки') + '</h1><span class="sp"></span>' +
+      '<input class="inp find" id="listQ" type="search" placeholder="Поиск: №, ' + (role === 'customer' ? 'адрес' : 'клиент, адрес') + '" autocomplete="off" value="' + esc(S.listQ || '') + '">' +
+      (role === 'customer' ? '<button class="btn pri" data-go="#/new">' + ic('plus') + 'Новая заявка</button>' : '') + '</div><div id="listBody"></div></div>';
+    fillList();
     pushNudge();
   }).catch(fail);
+}
+function wantCell(r) {
+  if (!r.wantDate) return '';
+  var late = r.wantDate < new Date(Date.now() + 3 * 3600000).toISOString().slice(0, 10) && r.status !== 'shipped' && r.status !== 'cancelled';
+  return '<span' + (late ? ' class="tag bad" title="Дата уже прошла"' : '') + '>' + dmShort(r.wantDate) + '</span>' + (r.wantWindow && r.wantWindow !== 'в течение дня' ? ' <span class="xs">' + esc(r.wantWindow) + '</span>' : '');
+}
+function fillList() {
+  var box = $('listBody'), role = S.me.role, rows = S.rows || []; if (!box) return;
+  var simple = role === 'customer' || role === 'picker', q = (S.listQ || '').trim().toLowerCase().replace(/ё/g, 'е');
+  var groups = simple ? [LIST_ST[6]] : LIST_ST, tab = S.listTab || (simple ? 'all' : 'active');
+  var g = groups.filter(function (x) { return x[0] === tab; })[0] || groups[0];
+  // Поиск идёт по всем заявкам, а не только по открытой вкладке.
+  var words = q.split(/\s+/).filter(Boolean);
+  var list = rows.filter(function (r) {
+    if (!q) return !g[2] || g[2].indexOf(r.status) >= 0;
+    var t = ('№' + r.id + ' ' + (role === 'customer' ? '' : r.companyName) + ' ' + (r.address || '') + ' ' + (r.managerName || '')).toLowerCase().replace(/ё/g, 'е');
+    return words.every(function (w) { return t.indexOf(w) >= 0; });
+  });
+  var srt = S.listSort;
+  if (srt) {
+    var val = function (r) { return srt.k === 'name' ? (role === 'customer' ? r.address || '' : r.companyName) : srt.k === 'want' ? r.wantDate || '' : srt.k === 'status' ? ST_ORDER.indexOf(r.status) : r[srt.k]; };
+    list = list.slice().sort(function (x, y) {
+      var p = val(x), n = val(y), pe = p == null || p === '', ne = n == null || n === '';
+      if (pe || ne) return pe === ne ? 0 : pe ? 1 : -1; // пустые всегда внизу
+      return (typeof p === 'string' ? p.localeCompare(n, 'ru') : p - n) * srt.d;
+    });
+  }
+  var sums = rows.some(function (r) { return r.total != null; });
+  var cols = LIST_COLS.filter(function (c) { return c[0] === 'managerName' ? !simple && role === 'admin' : c[0] === 'total' ? sums : true; });
+  var h = groups.length > 1 ? '<div class="tabs">' + groups.map(function (x) { var c = rows.filter(function (r) { return !x[2] || x[2].indexOf(r.status) >= 0; }).length; return '<button data-act="listTab" data-tab="' + x[0] + '" class="' + (!q && x[0] === g[0] ? 'on' : '') + '">' + x[1] + ' <span class="xs">' + c + '</span></button>'; }).join('') + '</div>' : '';
+  if (q) h += '<div class="s" style="margin:0 0 8px">Найдено по всем заявкам: ' + list.length + '</div>';
+  if (!list.length) h += '<div class="empty">' + (q ? 'Ничего не нашлось' : role === 'customer' ? 'Заявок пока нет. Нажмите «Новая заявка»' : 'Здесь пусто') + '</div>';
+  else h += '<div class="card lt-card"><table class="lt"><thead><tr>' + cols.map(function (c) {
+    var on = srt && srt.k === c[0];
+    return '<th class="' + (c[2] ? 'num ' : '') + 'c-' + c[0] + '"><button data-act="listSort" data-k="' + c[0] + '" title="Сортировать"' + (on ? ' class="on"' : '') + '>' + (c[0] === 'name' && role === 'customer' ? 'Объект' : c[1]) + (on ? (srt.d > 0 ? ' ↑' : ' ↓') : '') + '</button></th>';
+  }).join('') + '</tr></thead><tbody>' + list.map(function (r) {
+    var cell = {
+      id: '<a href="#/r/' + r.id + '"><b>№' + r.id + '</b></a>' + (r.unread ? ' <span class="nb" title="Новые сообщения">' + r.unread + '</span>' : ''),
+      name: (role === 'customer' ? '' : '<div>' + esc(r.companyName) + (role === 'manager' && r.managerId === null ? ' <span class="tag warn">клиент не распределён</span>' : '') + '</div>') + '<div class="' + (role === 'customer' ? '' : 'xs') + '">' + esc(r.address || 'адрес не указан') + '</div>',
+      status: pill(r.status), want: wantCell(r), itemsCount: r.itemsCount + '<span class="mob"> поз.</span>', total: r.total == null ? '' : money(r.total),
+      managerName: r.managerName ? esc(r.managerName) : '<span class="tag warn">никто не ведёт</span>', updatedAt: '<span class="xs">' + when(r.updatedAt) + '</span>',
+    };
+    return '<tr data-go="#/r/' + r.id + '">' + cols.map(function (c) { return '<td class="' + (c[2] ? 'num ' : '') + 'c-' + c[0] + '">' + cell[c[0]] + '</td>'; }).join('') + '</tr>';
+  }).join('') + '</tbody></table></div>';
+  box.innerHTML = h;
+}
+// Список сам подхватывает новые заявки и сообщения (вместе с опросом уведомлений), страницу обновлять не нужно.
+function refreshList() {
+  if (!$('listBody') || document.hidden) return;
+  api('GET', '/requests').then(function (rows) {
+    var sig = JSON.stringify(rows); if (sig === S.rowsSig || !$('listBody')) return;
+    S.rows = rows; S.rowsSig = sig; fillList();
+  }).catch(function () {});
 }
 // Один раз предлагаем включить уведомления (сам запрос разрешения — только по кнопке).
 function pushNudge() {
@@ -1983,20 +2126,20 @@ function viewNew() {
 }
 function renderNew() {
   var d = S.draft, objs = S.objects || [];
-  var h = '<div class="wrap"><h1>Новая заявка</h1>';
+  var h = '<div class="wrap mid"><h1>Новая заявка</h1><div class="two new2"><div>';
   h += '<h2>Товары</h2><div class="card paste"><div class="pick"><div class="row"><input class="inp sp" id="custCat" placeholder="Каталог, список, смета, фото или ссылка" autocomplete="off" enterkeyhint="search">' +
     '<button class="cb" data-act="pickSheet" title="Загрузить смету (.xls), фото списка или PDF" aria-label="Загрузить смету, фото или PDF">' + ic('clip') + '</button></div><div id="ddCust"></div></div></div>';
   if (d.items.length) {
     h += '<div style="margin-top:8px">' + d.items.map(function (it, i) {
-      return '<div class="pos"><div class="row"><b class="sp">' + esc(it.name) + '</b>' +
-        '<button class="btn sm bad" data-act="delItem" data-i="' + i + '" title="Убрать" aria-label="Убрать">' + ic('x') + '</button></div>' +
-        '<div class="row" style="margin-top:6px"><input class="inp" style="width:110px" type="number" min="0" step="any" data-item="' + i + '" data-k="qty" value="' + esc(it.qty) + '">' +
+      return '<div class="pos di"><b class="nm">' + esc(it.name) + '</b>' +
+        '<button class="btn sm bad" data-act="delItem" data-i="' + i + '" title="Убрать" aria-label="Убрать">' + ic('x') + '</button>' +
+        '<div class="row dq"><input class="inp" style="width:110px" type="number" min="0" step="any" data-item="' + i + '" data-k="qty" value="' + esc(it.qty) + '">' +
         '<select class="inp" style="width:90px" data-item="' + i + '" data-k="unit">' + UNITS.map(function (u) { return '<option' + (it.unit === u ? ' selected' : '') + '>' + u + '</option>'; }).join('') + '</select>' +
         (it.skuId ? '<span class="tag ok">из каталога</span>' : '') +
         (it.store ? '<span class="tag acc">' + esc(it.store) + (it.code ? ' · ' + esc(it.code) : '') + '</span>' : '') + '</div></div>';
     }).join('') + '</div>';
   }
-  h += '<h2>Объект</h2>';
+  h += '</div><div><h2>Объект</h2>';
   if (objs.length) {
     h += '<div class="card" style="margin-bottom:8px">' + objs.map(function (o) {
       return '<label class="row" style="padding:6px 0;cursor:pointer"><input type="radio" name="obj" data-act="pickObj" value="' + o.id + '"' + (d.objectId === o.id ? ' checked' : '') + '><span class="sp">' + esc(addr(o)) + '</span></label>';
@@ -2011,7 +2154,7 @@ function renderNew() {
     }).join('') + '</div></div>';
   }
   h += '<h2>Когда привезти</h2><div class="card"><div class="grid">' + wantFields(d.wantDate, d.wantWindow, 'data-want') + '</div><div class="xs" style="margin-top:6px">Это пожелание: точное время доставки согласует логист</div></div>';
-  h += '<div class="btns"><button class="btn pri full" data-act="submitNew">Отправить заявку</button></div></div>';
+  h += '<div class="btns"><button class="btn pri full" data-act="submitNew">Отправить заявку</button></div></div></div></div>';
   $('app').innerHTML = h;
 }
 
@@ -2216,15 +2359,14 @@ function reloadReq() { return api('GET', '/requests/' + S.req.id).then(function 
 function renderRequest() {
   var r = S.req, me = S.me, role = me.role, staff = isStaff();
   var own = role === 'admin' || (role === 'manager' && r.managerId === me.id);
-  var h = '<div class="wrap wide"><div class="row" style="margin-bottom:6px"><button class="btn sm" data-go="#/">' + ic('back') + 'Заявки</button></div>' +
-    '<div class="row"><h1 class="sp">Заявка №' + r.id + ' ' + pill(r.status) + '</h1></div>' +
-    '<div class="s" style="margin:-10px 0 14px">' + esc(r.companyName) + ' · создана ' + when(r.createdAt) + (r.vatInvoice ? ' · <span class="tag">счёт с НДС</span>' : '') + (r.msOrder ? ' · заказ МойСклад <b>' + esc(r.msOrder) + '</b>' : '') + '</div>';
+  var h = '<div class="wrap wide"><div class="two req' + (role === 'picker' ? ' nochat' : '') + '"><div><div class="row rq-h"><button class="btn sm" data-go="#/">' + ic('back') + 'Заявки</button>' +
+    '<h1>Заявка №' + r.id + ' ' + pill(r.status) + '</h1></div>' +
+    '<div class="s" style="margin:4px 0 14px">' + esc(r.companyName) + ' · создана ' + when(r.createdAt) + (r.vatInvoice ? ' · <span class="tag">счёт с НДС</span>' : '') + (r.msOrder ? ' · заказ МойСклад <b>' + esc(r.msOrder) + '</b>' : '') + '</div>';
 
   if (role === 'manager' && r.managerId === null) h += '<div class="note warn">Клиента пока никто не ведёт. Возьмите его, чтобы работать с заявкой. <button class="btn sm" data-act="claim" data-id="' + r.companyId + '">Взять клиента</button></div>';
   if (r.changeComment && r.status === 'new') h += '<div class="note warn">Заказчик просит изменить: ' + esc(r.changeComment) + '</div>';
   if (role === 'customer' && r.status === 'confirm') h += '<div class="note">Проверьте товары и цены и подтвердите заявку, после этого её начнут собирать</div>';
 
-  h += '<div class="two"><div>';
   // позиции
   var editing = own && r.status === 'work';
   var shipping = (own || role === 'picker') && (r.status === 'assembly' || r.status === 'partial');
@@ -2265,7 +2407,11 @@ function renderRequest() {
     a.unshift(btn(n ? 'acc' : 'pri', n ? 'Отгрузить всё оставшееся' : 'Отгрузить', 'ship', 'all'));
     if (n) a.unshift(btn('pri', 'Отгрузить выбранные (' + n + ')', 'ship', 'sel'));
   }
-  if (a.length) h += '<div class="btns">' + a.join('') + '</div>';
+  if (editing) {
+    var ready = r.items.filter(function (it) { return it.matchState !== 'none' && it.price; }).length;
+    a.push('<span class="sp"></span><span class="s">готово ' + ready + ' из ' + r.items.length + '</span><b>' + money(r.items.reduce(function (n, it) { return n + (it.total || 0); }, 0)) + '</b>');
+  }
+  if (a.length) h += '<div class="btns' + (editing || shipping ? ' stick' : '') + '">' + a.join('') + '</div>';
   if (window.CRM && role !== 'driver') h += '<div id="claimsBox">' + CRM.claimsHtml(r) + '</div>';
   if (window.CRM && staff && role !== 'driver' && (own || role !== 'manager')) h += '<div id="formsBox">' + CRM.formsHtml(r) + '</div>';
   if (window.CRM && S.me.purchases && r.msOrder && ['assembly', 'partial', 'shipped'].indexOf(r.status) >= 0 && (own || role !== 'manager')) h += '<div id="buyBox">' + CRM.buyHtml(r) + '</div>';
@@ -2280,11 +2426,13 @@ function renderRequest() {
   }
   if (r.object) h += '<h2>Объект</h2><div class="card">' + OBJ_F.filter(function (f) { return r.object[f[0]]; }).map(function (f) { return '<div class="row s"><span style="min-width:170px">' + f[1] + '</span><span class="sp" style="color:var(--ink)">' + esc(r.object[f[0]]) + '</span></div>'; }).join('') + '</div>';
   if (r.history && r.history.length) h += '<h2>История</h2><div class="hist">' + r.history.map(function (x) { return '<div><b>' + when(x.at) + '</b><span>' + esc(x.text) + '</span></div>'; }).join('') + '</div>';
-  h += '</div><div>';
+  h += '</div><div class="side">';
   if (role !== 'picker') h += '<h2>Переписка</h2><div class="card chatbox" id="chatbox"><div class="chat" id="chat"></div><div class="composer" id="composer"></div></div>';
   h += '</div></div></div>';
   var draftText = $('msg') ? $('msg').value : (S.chatDraft || '');
+  var keep = keepField();
   $('app').innerHTML = h;
+  keep();
   S.chatDraft = draftText;
   if (S.chat && $('chat')) { S.chatSig = null; renderComposer(); renderChat(); }
   if (window.CRM && $('claimsBox')) CRM.afterRender(r);
@@ -2293,13 +2441,25 @@ function renderRequest() {
 }
 function btn(kind, label, act, arg) { return '<button class="btn ' + kind + '" data-act="' + act + '"' + (arg ? ' data-arg="' + arg + '"' : '') + '>' + label + '</button>'; }
 
+// После сохранения цены или подбора карточка рисуется заново: возвращаем курсор туда, где работал менеджер.
+function keepField() {
+  var el = document.activeElement, k = el && ['data-cat', 'data-price'].filter(function (x) { return el.hasAttribute && el.hasAttribute(x); })[0];
+  if (!k) return function () {};
+  var id = el.getAttribute(k), v = el.value, was = el.defaultValue;
+  return function () {
+    var n = document.querySelector('[' + k + '="' + id + '"]'); if (!n || n.disabled) return;
+    if (v !== was) n.value = v;
+    n.focus({ preventScroll: true });
+    if (k === 'data-price' && v === was) n.select();
+  };
+}
 function itemEditor(it) {
   var ok = it.matchState !== 'none';
-  return '<div class="pos' + (ok && it.price ? '' : ' bad') + '"><div class="row"><div class="sp"><b>' + esc(it.name) + '</b> <span class="xs">' + qtyFmt(it.qty) + ' ' + esc(it.unit || '') + '</span>' +
+  return '<div class="pos ie' + (ok && it.price ? '' : ' bad') + '"><div class="row"><div class="sp"><b>' + esc(it.name) + '</b> <span class="xs">' + qtyFmt(it.qty) + ' ' + esc(it.unit || '') + '</span>' +
     (it.url ? ' <a class="ext" href="' + esc(it.url) + '" target="_blank" rel="noopener" title="Открыть товар">' + ic('external') + '</a>' : '') + (it.store ? ' <span class="tag acc">' + esc(it.store) + (it.storeCode ? ' · ' + esc(it.storeCode) : '') + '</span>' : '') + '</div></div>' +
-    '<div class="row" style="margin-top:8px"><div class="pick sp"><input class="inp" data-cat="' + it.id + '" placeholder="' + (ok ? 'Сменить товар из каталога…' : 'Найти товар в каталоге МойСклад…') + '" autocomplete="off"><div id="dd' + it.id + '"></div></div>' +
+    '<div class="row ie-f"><div class="pick sp"><input class="inp" data-cat="' + it.id + '" placeholder="' + (ok ? 'Сменить товар из каталога…' : 'Найти товар в каталоге МойСклад…') + '" autocomplete="off"><div id="dd' + it.id + '"></div></div>' +
     '<input class="inp" style="width:120px" type="number" min="0" step="0.01" data-price="' + it.id + '" placeholder="Цена" value="' + (it.price == null ? '' : it.price) + '"' + (ok ? '' : ' disabled') + '></div>' +
-    (it.note ? '<div class="xs" style="margin-top:4px">' + esc(it.note) + '</div>' : '') + '<div class="xs" style="margin-top:4px">' + (ok ? ic('check', 'sm') + ' ' + esc(it.skuName || 'подобран товар из каталога') + (it.price ? ' · сумма ' + money(it.total) : ' · поставьте цену') : 'не подобран') + '</div>' + matchHelp(it) + '</div>';
+    '<div class="ie-s">' + (it.note ? '<div class="xs">' + esc(it.note) + '</div>' : '') + '<div class="xs">' + (ok ? ic('check', 'sm') + ' ' + esc(it.skuName || 'подобран товар из каталога') + (it.price ? ' · сумма ' + money(it.total) : ' · поставьте цену') : 'не подобран') + '</div>' + matchHelp(it) + '</div></div>';
 }
 // Подбор по названию: программа сама выбрала товар (проверить) или предлагает похожие.
 function matchHelp(it) {
@@ -2325,6 +2485,7 @@ function custCatalogSearch(input) {
     api('GET', '/catalog/pick?q=' + encodeURIComponent(q)).then(function (l) {
       if (seq !== custSeq || !$('ddCust')) return;
       S.custFound = l;
+      $('ddCust').setAttribute('data-q', q);
       $('ddCust').innerHTML = '<div class="dd">' + (l.length ? l.map(function (c) {
         return '<div data-act="custPick" data-sku="' + c.id + '">' + esc(c.name) + (c.inStock === true ? ' <span class="tag ok">в наличии</span>' : c.inStock === false ? ' <span class="tag">под заказ</span>' : '') + '</div>';
       }).join('') : '<div class="xs">В каталоге не нашлось. Попробуйте другое слово или напишите менеджеру в переписке после отправки заявки</div>') + '</div>';
@@ -2352,7 +2513,8 @@ function catalogSearch(input) {
   if (q.length < 2) { $('dd' + id).innerHTML = ''; return; }
   catT = setTimeout(function () {
     api('GET', '/catalog?q=' + encodeURIComponent(q)).then(function (l) {
-      var box = $('dd' + id); if (!box) return;
+      var box = $('dd' + id), now = document.querySelector('[data-cat="' + id + '"]'); if (!box || !now || now.value.trim() !== q) return;
+      box.setAttribute('data-q', q);
       box.innerHTML = l.length ? '<div class="dd">' + l.map(function (c) { return '<div data-act="pickSku" data-item="' + id + '" data-sku="' + c.id + '">' + esc(c.name) + ' <span class="xs">' + money(c.price) + (c.storeCode ? ' · ' + esc(c.storeCode) : '') + '</span>' + stockTag(c.stock) + '</div>'; }).join('') + '</div>' : '<div class="dd"><div class="xs">Ничего не нашлось</div></div>';
     }).catch(fail);
   }, 250);
@@ -2432,7 +2594,7 @@ function renderChat() {
     items.push({ k: msgKey(m), h: msgHtml(m, prev, false) });
     prev = m;
   });
-  if (!items.length) { box.innerHTML = '<div class="empty">Сообщений пока нет. Напишите менеджеру, ответ придёт сюда</div>'; S.chatHtml = {}; return; }
+  if (!items.length) { box.innerHTML = '<div class="empty">Сообщений пока нет. ' + (S.me.role === 'customer' ? 'Напишите менеджеру, ответ придёт сюда' : 'Напишите заказчику, он увидит сообщение в своей заявке') + '</div>'; S.chatHtml = {}; return; }
   var empty = box.querySelector('.empty'); if (empty) empty.remove();
   var old = {};
   Array.prototype.forEach.call(box.querySelectorAll('[data-k]'), function (el) { old[el.getAttribute('data-k')] = el; });
@@ -2802,31 +2964,46 @@ function viewCompanies() {
   Promise.all([api('GET', '/companies'), mg]).then(function (x) { S.companies = x[0]; renderCompanies(); }).catch(fail);
 }
 function renderCompanies() {
-  var me = S.me, f = S.coFilter || 'all';
-  var l = S.companies.filter(function (c) { return f === 'all' || (f === 'mine' && c.managerId === me.id) || (f === 'free' && c.managerId === null) || (f === 'pending' && c.status === 'pending'); });
-  var h = '<div class="wrap wide"><h1>Клиенты</h1><div class="tabs">' + [['all', 'Все'], ['mine', 'Мои'], ['free', 'Не распределены'], ['pending', 'Ждут подтверждения']].map(function (t) { return '<button data-act="coFilter" data-f="' + t[0] + '" class="' + (t[0] === f ? 'on' : '') + '">' + t[1] + '</button>'; }).join('') + '</div><div class="list">';
-  h += l.length ? l.map(function (c) {
-    var own = me.role === 'admin' || c.managerId === me.id;
-    var acts = [];
-    if (c.managerId === null && me.role === 'manager') acts.push('<button class="btn sm" data-act="claim" data-id="' + c.id + '">Взять клиента</button>');
-    if (own && c.status === 'pending') acts.push('<button class="btn sm pri" data-act="approve" data-id="' + c.id + '">Подтвердить компанию</button>');
-    if (own) acts.push('<button class="btn sm" data-act="coPeople" data-id="' + c.id + '">' + ic('users') + 'Люди и пароли</button>');
-    if (own) acts.push('<label class="row xs" style="cursor:pointer"><input type="checkbox" data-act="coVat" data-id="' + c.id + '"' + (c.vatInvoice ? ' checked' : '') + '> счёт с НДС</label>');
-    if (me.role === 'admin' && S.managers) acts.push('<label class="row xs">Ведёт: <select class="inp" style="width:auto;padding:5px 8px" data-act="reassign" data-id="' + c.id + '">' + (c.managerId ? '' : '<option value="">не назначен</option>') + S.managers.map(function (m) { return '<option value="' + m.id + '"' + (m.id === c.managerId ? ' selected' : '') + '>' + esc(m.name) + '</option>'; }).join('') + '</select></label>');
-    return '<div class="card" style="cursor:default"><div class="row"><b class="sp">' + esc(c.name) + '</b><span class="pill p-' + c.status + '">' + esc(CO_ST[c.status]) + '</span></div>' +
-      '<div class="s">' + (c.managerName ? 'Ведёт: ' + esc(c.managerName) : '<span class="tag warn">не распределён</span>') + ' · МойСклад: ' + (c.msCounterpartyId ? '<span class="tag ok">контрагент связан</span>' : '<span class="tag warn">контрагент не выбран</span>') + '</div>' +
-      (own ? '<div class="pick" style="margin-top:8px"><input class="inp" data-cp="' + c.id + '" placeholder="' + (c.msCounterpartyId ? 'Сменить контрагента МойСклад…' : 'Найти контрагента в МойСклад…') + '" autocomplete="off"><div id="cp' + c.id + '"></div></div>' : '') +
-      (acts.length ? '<div class="btns" style="margin-top:8px;align-items:center">' + acts.join('') + '</div>' : '') + '<div id="people' + c.id + '"></div></div>';
-  }).join('') : '<div class="empty">Здесь пусто</div>';
-  if (me.role === 'admin' && S.staff) {
-    h += '</div><h2>Сотрудники</h2><div class="card">' + S.staff.map(function (u) {
-      return '<div class="row" style="padding:5px 0;flex-wrap:wrap"><span class="sp">' + esc(u.name) + ' <span class="xs">' + esc(ROLE[u.role] || u.role) + ' · ' + (u.phone ? esc(u.phone) : '<span class="tag warn">нет телефона</span>') + (u.phone && !u.hasPassword ? ' · <span class="tag warn">пароль не задан</span>' : '') + '</span></span>' +
-        (u.id !== me.id ? '<select class="inp" style="width:auto;padding:5px 8px" data-act="staffRole" data-id="' + u.id + '" data-name="' + esc(u.name) + '">' + ['manager', 'picker', 'logist', 'driver', 'admin'].map(function (k) { return '<option value="' + k + '"' + (k === u.role ? ' selected' : '') + '>' + esc(ROLE[k] || k) + '</option>'; }).join('') + '</select>' : '') +
-        (u.id !== me.id ? '<button class="btn sm" data-act="staffPhone" data-id="' + u.id + '" data-name="' + esc(u.name) + '">' + ic('phone') + (u.phone ? 'Телефон' : 'Задать телефон') + '</button>' : '') +
-        (u.phone && u.id !== me.id ? '<button class="btn sm" data-act="resetCode" data-id="' + u.id + '" data-name="' + esc(u.name) + '">' + ic('key') + 'Код для пароля</button>' : '') + '</div>';
-    }).join('') + '<div class="btns"><button class="btn sm pri" data-act="staffAdd">' + ic('plus') + 'Сотрудник</button><button class="btn sm" data-act="hintsLoad">' + ic('list') + 'Клиенты менеджеров</button></div></div><div>';
-  }
-  $('app').innerHTML = h + '</div></div>';
+  var me = S.me, f = S.coFilter || 'all', adm = me.role === 'admin' && S.staff;
+  if (f === 'staff' && !adm) f = 'all';
+  var tests = { all: function () { return true; }, mine: function (c) { return c.managerId === me.id; }, free: function (c) { return c.managerId === null; }, pending: function (c) { return c.status === 'pending'; } };
+  var tabs = [['all', 'Все']].concat(me.role === 'manager' ? [['mine', 'Мои']] : [], [['free', 'Не распределены'], ['pending', 'Ждут подтверждения']]);
+  $('app').innerHTML = '<div class="wrap wide"><div class="row lhead"><h1>Клиенты</h1><span class="sp"></span>' + (f === 'staff' ? '' : '<input class="inp find" id="coQ" type="search" placeholder="Поиск по названию" autocomplete="off" value="' + esc(S.coQ || '') + '">') + '</div>' +
+    '<div class="tabs">' + tabs.map(function (t) { return '<button data-act="coFilter" data-f="' + t[0] + '" class="' + (t[0] === f ? 'on' : '') + '">' + t[1] + ' <span class="xs">' + S.companies.filter(tests[t[0]]).length + '</span></button>'; }).join('') +
+    (adm ? '<button data-act="coFilter" data-f="staff" class="' + (f === 'staff' ? 'on' : '') + '">Сотрудники <span class="xs">' + S.staff.length + '</span></button>' : '') + '</div>' +
+    (f === 'staff' ? staffHtml() : '<div id="coBody"></div>') + '</div>';
+  if (f !== 'staff') fillCompanies(tests[f]);
+}
+function fillCompanies(test) {
+  var me = S.me, q = (S.coQ || '').trim().toLowerCase().replace(/ё/g, 'е');
+  S.coTest = test = test || S.coTest;
+  var l = S.companies.filter(function (c) { return test(c) && (!q || c.name.toLowerCase().replace(/ё/g, 'е').indexOf(q) >= 0); });
+  $('coBody').innerHTML = !l.length ? '<div class="empty">' + (q ? 'Ничего не нашлось' : 'Здесь пусто') + '</div>' :
+    '<div class="card lt-card"><table class="lt still"><thead><tr><th>Клиент</th><th>Ведёт</th><th>Контрагент МойСклад</th><th>Счёт с НДС</th><th></th></tr></thead>' + l.map(function (c) {
+      var own = me.role === 'admin' || c.managerId === me.id, linked = !!c.msCounterpartyId;
+      var who = me.role === 'admin' && S.managers
+        ? '<select class="inp slim" data-act="reassign" data-id="' + c.id + '" aria-label="Кто ведёт">' + (c.managerId ? '' : '<option value="">не назначен</option>') + S.managers.map(function (m) { return '<option value="' + m.id + '"' + (m.id === c.managerId ? ' selected' : '') + '>' + esc(m.name) + '</option>'; }).join('') + '</select>'
+        : c.managerName ? esc(c.managerName) : '<span class="tag warn">не распределён</span>';
+      var cp = '<div class="row cpr">' + (linked ? '<span class="tag ok">связан</span>' : own ? '' : '<span class="tag warn">не выбран</span>') +
+        (own && linked ? '<button class="btn sm" data-act="cpOpen" data-id="' + c.id + '">Сменить</button>' : '') +
+        (own ? '<div class="pick sp" id="cpw' + c.id + '"' + (linked ? ' hidden' : '') + '><input class="inp slim" data-cp="' + c.id + '" placeholder="Найти в МойСклад…" autocomplete="off"><div id="cp' + c.id + '"></div></div>' : '') + '</div>';
+      var acts = (c.managerId === null && me.role === 'manager' ? '<button class="btn sm" data-act="claim" data-id="' + c.id + '">Взять клиента</button>' : '') +
+        (own && c.status === 'pending' ? '<button class="btn sm pri" data-act="approve" data-id="' + c.id + '">Подтвердить</button>' : '') +
+        (own ? '<button class="btn sm" data-act="coPeople" data-id="' + c.id + '">' + ic('users') + 'Люди и пароли</button>' : '');
+      return '<tbody><tr><td><b>' + esc(c.name) + '</b>' + (c.status === 'approved' ? '' : ' <span class="pill p-' + c.status + '">' + esc(CO_ST[c.status]) + '</span>') + '</td><td>' + who + '</td><td class="c-cp">' + cp + '</td>' +
+        '<td>' + (own ? '<label class="row xs" style="cursor:pointer"><input type="checkbox" data-act="coVat" data-id="' + c.id + '"' + (c.vatInvoice ? ' checked' : '') + '><span class="mob">счёт с НДС</span></label>' : c.vatInvoice ? 'да' : '') + '</td>' +
+        '<td class="num"><div class="row acts">' + acts + '</div></td></tr><tr class="subrow"><td colspan="5"><div id="people' + c.id + '"></div></td></tr></tbody>';
+    }).join('') + '</table></div>';
+}
+function staffHtml() {
+  var me = S.me;
+  return '<div class="card lt-card"><table class="lt still"><thead><tr><th>Имя</th><th>Должность</th><th>Телефон</th><th></th></tr></thead><tbody>' + S.staff.map(function (u) {
+    var self = u.id === me.id;
+    return '<tr><td><b>' + esc(u.name) + '</b></td><td>' + (self ? esc(ROLE[u.role] || u.role) : '<select class="inp slim" data-act="staffRole" data-id="' + u.id + '" data-name="' + esc(u.name) + '" aria-label="Должность">' + ['manager', 'picker', 'logist', 'driver', 'admin'].map(function (k) { return '<option value="' + k + '"' + (k === u.role ? ' selected' : '') + '>' + esc(ROLE[k] || k) + '</option>'; }).join('') + '</select>') + '</td>' +
+      '<td>' + (u.phone ? esc(u.phone) : '<span class="tag warn">нет телефона</span>') + (u.phone && !u.hasPassword ? ' <span class="tag warn">пароль не задан</span>' : '') + '</td><td class="num"><div class="row acts">' +
+      (self ? '' : '<button class="btn sm" data-act="staffPhone" data-id="' + u.id + '" data-name="' + esc(u.name) + '">' + ic('phone') + (u.phone ? 'Сменить телефон' : 'Задать телефон') + '</button>') +
+      (u.phone && !self ? '<button class="btn sm" data-act="resetCode" data-id="' + u.id + '" data-name="' + esc(u.name) + '">' + ic('key') + 'Код для пароля</button>' : '') + '</div></td></tr>';
+  }).join('') + '</tbody></table></div><div class="btns"><button class="btn sm pri" data-act="staffAdd">' + ic('plus') + 'Сотрудник</button><button class="btn sm" data-act="hintsLoad">' + ic('list') + 'Клиенты менеджеров</button></div>';
 }
 var cpT;
 function cpSearch(input) {
@@ -2835,7 +3012,8 @@ function cpSearch(input) {
   if (q.length < 2) { $('cp' + id).innerHTML = ''; return; }
   cpT = setTimeout(function () {
     api('GET', '/ms/counterparties?q=' + encodeURIComponent(q)).then(function (l) {
-      var box = $('cp' + id); if (!box) return;
+      var box = $('cp' + id), now = document.querySelector('input[data-cp="' + id + '"]'); if (!box || !now || now.value.trim() !== q) return;
+      box.setAttribute('data-q', q);
       box.innerHTML = '<div class="dd">' + (l.length ? l.map(function (c) { return '<div data-act="pickCp" data-co="' + id + '" data-cp="' + c.id + '">' + esc(c.name) + '</div>'; }).join('') : '<div class="xs">Ничего не нашлось</div>') + '</div>';
     }).catch(fail);
   }, 300);
@@ -2852,6 +3030,8 @@ window.addEventListener('error', function (e) { if (e && e.message) toast('Чт�
 window.addEventListener('unhandledrejection', function (e) { var r = e && e.reason; toast((r && r.message) || 'Что-то пошло не так', true); });
 document.addEventListener('click', function (ev) {
   var g = ev.target.closest('[data-go]');
+  if (g && (ev.ctrlKey || ev.metaKey || ev.shiftKey)) { if (!ev.target.closest('a')) window.open(g.getAttribute('data-go'), '_blank'); return; } // в новой вкладке
+  if (g && String(window.getSelection()) && g.tagName === 'TR') return; // выделяют текст, чтобы скопировать
   if (g) { ev.preventDefault(); S.notesOpen = false; go(g.getAttribute('data-go')); return; }
   var el = ev.target.closest('[data-act]');
   if (!el) { if (S.notesOpen && !ev.target.closest('.notes')) { S.notesOpen = false; renderTop(); } return; }
@@ -2886,7 +3066,14 @@ document.addEventListener('click', function (ev) {
       return;
     }
     case 'toggleSms': return api('PATCH', '/me', { smsEnabled: !S.me.smsEnabled }).then(function (x) { S.me.smsEnabled = x.smsEnabled; viewSettings(); }).catch(fail);
-    case 'listTab': S.listTab = el.getAttribute('data-tab'); return viewList();
+    case 'listTab': S.listTab = el.getAttribute('data-tab'); S.listQ = ''; if ($('listQ')) $('listQ').value = ''; fillList(); return refreshList();
+    case 'listSort': {
+      // первое нажатие: текст и даты доставки по возрастанию, числа и «изменена» — с больших; третье возвращает обычный порядок
+      var sk = el.getAttribute('data-k'), d0 = ['name', 'status', 'want', 'managerName'].indexOf(sk) >= 0 ? 1 : -1, cur = S.listSort;
+      S.listSort = !cur || cur.k !== sk ? { k: sk, d: d0 } : cur.d === d0 ? { k: sk, d: -d0 } : null;
+      return fillList();
+    }
+    case 'cpOpen': { var cw = $('cpw' + id); cw.hidden = !cw.hidden; if (!cw.hidden) cw.querySelector('input').focus(); return; }
     case 'pickObj': S.draft.objectId = el.value ? Number(el.value) : null; return renderNew();
     case 'pickSheet': return $('sheetIn').click();
     case 'custPick': return custPick(Number(el.getAttribute('data-sku')));
@@ -2955,6 +3142,8 @@ document.addEventListener('change', function (ev) {
 
 document.addEventListener('input', function (ev) {
   var el = ev.target;
+  if (el.id === 'listQ') { S.listQ = el.value; return fillList(); }
+  if (el.id === 'coQ') { S.coQ = el.value; return fillCompanies(); }
   if (el.hasAttribute('data-cat')) return catalogSearch(el);
   if (el.id === 'custCat') return custCatalogSearch(el);
   if (el.hasAttribute('data-cp')) return cpSearch(el);
@@ -2966,7 +3155,37 @@ document.addEventListener('keydown', function (ev) {
   if (ev.key !== 'Enter') return;
   var id = ev.target.id;
   if ((id === 'pass' || id === 'pass2' || id === 'phone') && S.login && !S.me) { ev.preventDefault(); if (S.login.step === 'login') doLogin(); else if (S.login.step === 'register') doRegister(); else doReset(); }
-  if (id === 'custCat') { ev.preventDefault(); var first = (S.custFound || [])[0]; if (first) custPick(first.id); }
+  if (ev.target.hasAttribute('data-price')) { ev.preventDefault(); nextField(ev.target); }
+});
+// Enter в цене — к следующей позиции, где ещё нет цены (сама цена сохраняется при уходе из поля).
+function nextField(el) {
+  var l = Array.prototype.slice.call(document.querySelectorAll('[data-price]')), i = l.indexOf(el);
+  var n = l.slice(i + 1).concat(l.slice(0, i)).filter(function (x) { return !x.value; })[0];
+  if (n && n.disabled) n = document.querySelector('[data-cat="' + n.getAttribute('data-price') + '"]');
+  if (n) n.focus(); else el.blur();
+}
+// Списки поиска с клавиатуры: стрелки выбирают, Enter берёт (без выбора — первый товар), Esc закрывает.
+document.addEventListener('keydown', function (ev) {
+  var t = ev.target;
+  if (ev.key === '/' && !/^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName) && !t.isContentEditable && !document.querySelector('.modal-bg')) {
+    var f = $('listQ') || $('coQ') || $('custCat') || $('lgQ'); if (f) { ev.preventDefault(); f.focus(); f.select(); } return;
+  }
+  if (ev.key === 'Escape' && (t.id === 'listQ' || t.id === 'coQ') && t.value) { ev.preventDefault(); t.value = ''; t.dispatchEvent(new Event('input', { bubbles: true })); return; }
+  var p = t.closest && t.tagName === 'INPUT' && t.closest('.pick'); if (!p) return;
+  var dd = p.querySelector('.dd');
+  if (ev.key === 'Enter') ev.preventDefault();
+  if (!dd) return;
+  if (ev.key === 'Escape') { dd.parentNode.innerHTML = ''; return; }
+  var it = Array.prototype.slice.call(dd.querySelectorAll('[data-act]')), i = it.findIndex(function (x) { return x.classList.contains('cur'); });
+  if (ev.key === 'ArrowDown' || ev.key === 'ArrowUp') {
+    ev.preventDefault(); if (!it.length) return;
+    if (i >= 0) it[i].classList.remove('cur');
+    i = ev.key === 'ArrowDown' ? (i + 1) % it.length : (i <= 0 ? it.length : i) - 1;
+    it[i].classList.add('cur'); it[i].scrollIntoView({ block: 'nearest' });
+  } else if (ev.key === 'Enter' && dd.parentNode.getAttribute('data-q') === t.value.trim()) {
+    // контрагента без явного выбора не связываем: ошибка здесь дорого стоит
+    var c = i >= 0 ? it[i] : t.hasAttribute('data-cp') ? null : it[0]; if (c) c.click();
+  }
 });
 
 // ---------- общие: окно с полями и загрузка файла во вложения заявки (логистика, претензии) ----------
@@ -3067,11 +3286,11 @@ var CRM = (function () {
       return kpi(ST[s], p.count, p.sum ? money(p.sum) : '');
     }).join('') + kpi('Всего в работе', money(pipeSum)) + '</div>';
 
-    h += '<h2>Воронка заявок за период</h2><div class="card">' + funnelRow('Создано', f.created, f.created) + funnelRow('Отправлено на подтверждение', f.sent, f.created) +
+    h += '<div class="two"><div><h2>Воронка заявок за период</h2><div class="card">' + funnelRow('Создано', f.created, f.created) + funnelRow('Отправлено на подтверждение', f.sent, f.created) +
       funnelRow('Подтверждено', f.confirmed, f.created) + funnelRow('Отгружено полностью', f.shipped, f.created) + funnelRow('Отменено', f.cancelled, f.created, true) + '</div>';
 
     var rp = d.response;
-    h += '<h2>Скорость</h2><div class="lg-kpis">' +
+    h += '</div><div><h2>Скорость</h2><div class="lg-kpis">' +
       kpi('Первый ответ менеджера', mins(rp.medianMin), 'медиана: взял в работу или написал', rp.medianMin != null && rp.medianMin > 30 ? 'warn' : '') +
       kpi('Ответили за 30 минут', rp.within30 != null ? rp.within30 + '%' : '—', 'считается и ночное время') +
       kpi('Ждут ответа', rp.waiting, '', rp.waiting ? 'warn' : 'ok') +
@@ -3080,7 +3299,7 @@ var CRM = (function () {
     var cl = d.claims;
     if (cl) h += '<h2>Претензии</h2><div class="lg-kpis">' + kpi('Открытых сейчас', cl.open, '', cl.open ? 'warn' : 'ok') + kpi('Поступило за период', cl.created) +
       cl.byKind.map(function (k) { return kpi(k.label, k.count); }).join('') + '</div>' + (cl.open ? '<div class="btns" style="margin-top:0"><button class="btn sm" data-go="#/claims">Открыть претензии</button></div>' : '');
-    h += '<h2>Зависшие заявки</h2><p class="xs">Новая дольше ' + d.stuckHours.new + ' ч без ответа, в работе дольше ' + d.stuckHours.work + ' ч, на подтверждении дольше ' + d.stuckHours.confirm + ' ч, на сборке дольше ' + d.stuckHours.assembly + ' ч. Менеджеру приходит напоминание (днём).</p>';
+    h += '</div></div><h2>Зависшие заявки</h2><p class="xs">Новая дольше ' + d.stuckHours.new + ' ч без ответа, в работе дольше ' + d.stuckHours.work + ' ч, на подтверждении дольше ' + d.stuckHours.confirm + ' ч, на сборке дольше ' + d.stuckHours.assembly + ' ч. Менеджеру приходит напоминание (днём).</p>';
     h += d.stuck.length ? '<div class="list">' + d.stuck.map(function (s) {
       return '<div class="card" data-go="#/r/' + s.id + '"><div class="row"><b class="sp">№' + s.id + ' · ' + esc(s.company) + '</b>' + pill(s.status) + '<span class="tag warn">' + hours(s.hours) + '</span></div>' +
         '<div class="xs">' + (admin ? esc(s.manager || 'клиента никто не ведёт') + ' · ' : '') + (s.sum ? money(s.sum) : 'без цен') + '</div></div>';
@@ -3324,7 +3543,7 @@ var CRM = (function () {
     ]],
     ['admin', 'Руководитель (админ)', [
       'Видит всё, что менеджер, по всем клиентам.',
-      '<b>Сотрудники</b> (в разделе «Клиенты»): добавить сотрудника с должностью, сменить должность, телефон, выдать код сброса пароля.',
+      '<b>Сотрудники</b> (вкладка в разделе «Клиенты»): добавить сотрудника с должностью, сменить должность, телефон, выдать код сброса пароля.',
       'Передать клиента другому менеджеру — выбор менеджера в строке клиента. Загрузить список «менеджер;клиент» для автоматического назначения новых клиентов.',
       '<b>Сводка</b> по всем менеджерам: нажмите строку менеджера, чтобы посмотреть только его клиентов. Панель логистики и долги — оттуда же.',
     ]],

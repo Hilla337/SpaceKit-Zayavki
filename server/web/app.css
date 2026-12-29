@@ -99,7 +99,7 @@ h2{font-size:12px;text-transform:uppercase;letter-spacing:.7px;color:var(--mute)
 .tabs button{border:0;background:none;padding:7px 11px;border-radius:6px;cursor:pointer;color:var(--mute);font-weight:400;transition:background .2s,color .2s}
 .tabs button:hover{color:var(--ink)}
 .tabs button.on{background:var(--card);color:var(--ink);box-shadow:var(--shadow)}
-table{width:100%;border-collapse:collapse}
+table{width:100%;border-collapse:collapse;font-size:inherit}
 td,th{text-align:left;padding:9px 6px;border-bottom:1px solid var(--line);vertical-align:top}
 th{font-size:12px;color:var(--mute);font-weight:400}
 tr:last-child td{border-bottom:0}
@@ -298,3 +298,80 @@ a.btn.acc{color:#fff}
 .by-f .inp{width:100%;margin-top:2px}
 .by-it.off .by-f{display:none}
 .by-w{color:var(--bad);margin-left:28px}
+
+/* --- компьютер: вся ширина монитора, таблицы, чат целиком на экране --- */
+.mob{display:none}
+.lhead{flex-wrap:wrap;margin-bottom:12px}
+.lhead h1{margin:0}
+.find{width:320px;max-width:100%;padding:8px 11px}
+.inp.slim{padding:5px 8px;font-size:13px}
+select.inp.slim{width:auto;max-width:100%}
+.nb{display:inline-block;min-width:18px;padding:0 5px;border-radius:9px;background:var(--acc);color:#fff;font-size:11px;font-weight:500;line-height:18px;text-align:center}
+.lt-card{padding:0}
+.lt-card:has(.lt:not(.still)){overflow:hidden}
+.di .tag{white-space:nowrap}
+.lt td{vertical-align:middle;padding:9px 12px}
+.lt th{padding:9px 12px;white-space:nowrap}
+.lt th button{border:0;background:none;padding:0;color:inherit;cursor:pointer;font-weight:400}
+.lt th button:hover,.lt th button.on{color:var(--ink)}
+.lt a{color:inherit;text-decoration:none}
+.lt:not(.still) tbody tr{cursor:pointer;transition:background .15s}
+.lt:not(.still) tbody tr:hover{background:#fff}
+.lt.still tbody tr:last-child td,.lt.still tbody tr:only-child td{border-bottom:1px solid var(--line)}
+.lt.still tbody:last-child tr:last-child td{border-bottom:0}
+.lt .subrow td{padding:0 12px;border-bottom:1px solid var(--line)}
+.lt tbody tr:has(+.subrow) td{border-bottom:0}
+.lt .acts{justify-content:flex-end}
+.lt .c-cp{min-width:240px}
+.dd div.cur{background:var(--accs)}
+.rq-h{flex-wrap:wrap;gap:12px}
+.rq-h h1{margin:0}
+.ie-f{margin-top:8px}
+.ie-s>*+*{margin-top:4px}
+.ie-s{margin-top:4px}
+.di{display:flex;flex-wrap:wrap;gap:6px 10px;align-items:center}
+.di .nm{flex:1 1 calc(100% - 60px)}
+@media(min-width:821px){
+  .top .in,.wrap.wide{max-width:1480px;padding-left:24px;padding-right:24px}
+  .wrap{padding-top:16px;padding-bottom:40px}
+  .wrap.mid{max-width:1180px}
+  .lg-kpis{grid-template-columns:repeat(auto-fit,minmax(170px,1fr))}
+  .two.req{grid-template-columns:minmax(0,1.5fr) minmax(360px,1fr);gap:24px}
+  .two.req.nochat{grid-template-columns:minmax(0,1000px)}
+  .two.new2{grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);gap:24px}
+  .two.day2{gap:24px}
+  .req>div>h2:first-child,.new2>div>h2:first-child,.day2>div>h2:first-child{margin-top:4px}
+  /* сообщение сверху: внизу оно закрывало бы кнопки и итог */
+  .toast{bottom:auto;top:62px;transform:translate(-50%,-16px)}
+  .side{position:sticky;top:66px}
+  .side .chatbox{position:relative;top:auto;height:calc(100vh - 106px);min-height:380px}
+  /* позиция при подборе: слева товар, справа поиск и цена */
+  .ie{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:2px 16px;padding:10px 12px}
+  .ie-f{grid-column:2;grid-row:1/3;margin:0;align-self:center}
+  .ie-s{grid-column:1;margin:0}
+  .ie-s .sugg{max-width:none}
+  /* главные кнопки всегда под рукой, даже если в заявке сорок позиций */
+  .btns.stick{position:sticky;bottom:0;z-index:4;background:var(--bg);padding:10px 0;margin-top:6px;border-top:1px solid var(--line)}
+  .di{flex-wrap:nowrap}
+  .di .nm{flex:1 1 auto;min-width:0}
+  .di>.btn{order:9}
+  .day2 .lg-veh{position:sticky;bottom:0;background:var(--card);padding-bottom:10px;border-top:1px solid var(--line)}
+}
+@media(max-width:820px){
+  .mob{display:inline}
+  .find{width:100%;order:9}
+  .lt thead{display:none}
+  .lt,.lt tbody{display:block}
+  .lt tr{display:flex;flex-wrap:wrap;gap:4px 10px;align-items:center;padding:12px 14px;border-bottom:1px solid var(--line)}
+  .lt tbody:last-child tr:last-child{border-bottom:0}
+  .lt td{display:block;padding:0;border:0!important;text-align:left}
+  .lt td:empty{display:none}
+  .lt .c-name{order:2;flex:1 1 100%}
+  .lt .c-updatedAt{margin-left:auto}
+  .lt .c-want,.lt .c-itemsCount,.lt .c-total,.lt .c-managerName{order:3;font-size:13px}
+  .lt.still td:first-child{flex:1 1 100%}
+  .lt .c-cp{flex:1 1 100%;min-width:0}
+  .lt .subrow{padding:0 14px}
+  .lt .subrow td{padding:0}
+  .lt .acts{justify-content:flex-start;flex-wrap:wrap}
+}

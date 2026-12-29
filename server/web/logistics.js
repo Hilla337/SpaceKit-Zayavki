@@ -157,17 +157,17 @@ var LG = (function () {
     if (log && !b.depot) h += '<div class="note warn">Укажите адрес склада во вкладке «Машины и водители»: от него строятся маршруты.</div>';
     if (log) {
       var act = (L.vehicles || []).filter(function (v) { return v.active; });
-      h += '<h2>Ждут доставки <span class="xs">' + b.pending.length + '</span></h2>';
+      h += '<div class="two day2"><div><h2>Ждут доставки <span class="xs">' + b.pending.length + '</span></h2>';
       if (b.pending.length) {
         h += '<div class="card"><div class="row" style="margin-bottom:6px"><label class="row xs" style="cursor:pointer"><input type="checkbox" data-lact="selAll"' + (b.pending.every(function (p) { return L.sel[p.requestId]; }) ? ' checked' : '') + '> выбрать все</label></div>' +
           b.pending.map(pendingHtml).join('') +
           '<div class="lg-veh"><div class="xs" style="margin:10px 0 6px">Какие машины едут ' + dayName(b.day) + ':</div>' +
-          (act.length ? act.map(function (v) { return '<label class="lg-chip' + (L.veh[v.id] ? ' on' : '') + '"><input type="checkbox" data-lveh="' + v.id + '"' + (L.veh[v.id] ? ' checked' : '') + '> ' + esc([v.model, v.plate].filter(Boolean).join(' ')) + (v.driverName ? ' <span class="xs">· ' + esc(v.driverName) + '</span>' : v.kind === 'hired' ? ' <span class="xs">· наёмная</span>' : '') + '</label>'; }).join('') : '<span class="xs">Машин пока нет: добавьте во вкладке «Машины и водители»</span>') + '</div>' +
-          '<div class="btns"><button class="btn pri" data-lact="plan">Распределить по машинам</button><span class="xs">Разобьём по направлениям от склада и выстроим лучший порядок объезда</span></div></div>';
+          (act.length ? act.map(function (v) { return '<label class="lg-chip' + (L.veh[v.id] ? ' on' : '') + '"><input type="checkbox" data-lveh="' + v.id + '"' + (L.veh[v.id] ? ' checked' : '') + '> ' + esc([v.model, v.plate].filter(Boolean).join(' ')) + (v.driverName ? ' <span class="xs">· ' + esc(v.driverName) + '</span>' : v.kind === 'hired' ? ' <span class="xs">· наёмная</span>' : '') + '</label>'; }).join('') : '<span class="xs">Машин пока нет: добавьте во вкладке «Машины и водители»</span>') + '<div class="btns"><button class="btn pri" data-lact="plan">Распределить по машинам</button><span class="xs">Разобьём по направлениям от склада и выстроим лучший порядок объезда</span></div></div></div>';
       } else h += '<div class="empty">Все заявки распределены</div>';
+      h += '</div><div>';
     }
     h += '<h2>Рейсы <span class="xs">' + b.trips.length + '</span></h2>' + (b.trips.length ? b.trips.map(tripHtml).join('') : '<div class="empty">На этот день рейсов нет</div>');
-    $('app').innerHTML = h + '</div>';
+    $('app').innerHTML = h + (log ? '</div></div>' : '') + '</div>';
   }
 
   function tripDialog(t) {

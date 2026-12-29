@@ -62,11 +62,11 @@ var CRM = (function () {
       return kpi(ST[s], p.count, p.sum ? money(p.sum) : '');
     }).join('') + kpi('Всего в работе', money(pipeSum)) + '</div>';
 
-    h += '<h2>Воронка заявок за период</h2><div class="card">' + funnelRow('Создано', f.created, f.created) + funnelRow('Отправлено на подтверждение', f.sent, f.created) +
+    h += '<div class="two"><div><h2>Воронка заявок за период</h2><div class="card">' + funnelRow('Создано', f.created, f.created) + funnelRow('Отправлено на подтверждение', f.sent, f.created) +
       funnelRow('Подтверждено', f.confirmed, f.created) + funnelRow('Отгружено полностью', f.shipped, f.created) + funnelRow('Отменено', f.cancelled, f.created, true) + '</div>';
 
     var rp = d.response;
-    h += '<h2>Скорость</h2><div class="lg-kpis">' +
+    h += '</div><div><h2>Скорость</h2><div class="lg-kpis">' +
       kpi('Первый ответ менеджера', mins(rp.medianMin), 'медиана: взял в работу или написал', rp.medianMin != null && rp.medianMin > 30 ? 'warn' : '') +
       kpi('Ответили за 30 минут', rp.within30 != null ? rp.within30 + '%' : '—', 'считается и ночное время') +
       kpi('Ждут ответа', rp.waiting, '', rp.waiting ? 'warn' : 'ok') +
@@ -75,7 +75,7 @@ var CRM = (function () {
     var cl = d.claims;
     if (cl) h += '<h2>Претензии</h2><div class="lg-kpis">' + kpi('Открытых сейчас', cl.open, '', cl.open ? 'warn' : 'ok') + kpi('Поступило за период', cl.created) +
       cl.byKind.map(function (k) { return kpi(k.label, k.count); }).join('') + '</div>' + (cl.open ? '<div class="btns" style="margin-top:0"><button class="btn sm" data-go="#/claims">Открыть претензии</button></div>' : '');
-    h += '<h2>Зависшие заявки</h2><p class="xs">Новая дольше ' + d.stuckHours.new + ' ч без ответа, в работе дольше ' + d.stuckHours.work + ' ч, на подтверждении дольше ' + d.stuckHours.confirm + ' ч, на сборке дольше ' + d.stuckHours.assembly + ' ч. Менеджеру приходит напоминание (днём).</p>';
+    h += '</div></div><h2>Зависшие заявки</h2><p class="xs">Новая дольше ' + d.stuckHours.new + ' ч без ответа, в работе дольше ' + d.stuckHours.work + ' ч, на подтверждении дольше ' + d.stuckHours.confirm + ' ч, на сборке дольше ' + d.stuckHours.assembly + ' ч. Менеджеру приходит напоминание (днём).</p>';
     h += d.stuck.length ? '<div class="list">' + d.stuck.map(function (s) {
       return '<div class="card" data-go="#/r/' + s.id + '"><div class="row"><b class="sp">№' + s.id + ' · ' + esc(s.company) + '</b>' + pill(s.status) + '<span class="tag warn">' + hours(s.hours) + '</span></div>' +
         '<div class="xs">' + (admin ? esc(s.manager || 'клиента никто не ведёт') + ' · ' : '') + (s.sum ? money(s.sum) : 'без цен') + '</div></div>';
@@ -319,7 +319,7 @@ var CRM = (function () {
     ]],
     ['admin', 'Руководитель (админ)', [
       'Видит всё, что менеджер, по всем клиентам.',
-      '<b>Сотрудники</b> (в разделе «Клиенты»): добавить сотрудника с должностью, сменить должность, телефон, выдать код сброса пароля.',
+      '<b>Сотрудники</b> (вкладка в разделе «Клиенты»): добавить сотрудника с должностью, сменить должность, телефон, выдать код сброса пароля.',
       'Передать клиента другому менеджеру — выбор менеджера в строке клиента. Загрузить список «менеджер;клиент» для автоматического назначения новых клиентов.',
       '<b>Сводка</b> по всем менеджерам: нажмите строку менеджера, чтобы посмотреть только его клиентов. Панель логистики и долги — оттуда же.',
     ]],

@@ -186,6 +186,17 @@ function matchIndex() {
     }
     return x;
   }
+  function listAddr(o) {
+    return o ? [o.jk ? 'ЖК ' + o.jk : '', [o.street, o.house].filter(Boolean).join(', '), o.entrance ? 'подъезд ' + o.entrance : '', o.floor ? 'этаж ' + o.floor : '', o.apt ? 'кв. ' + o.apt : ''].filter(Boolean).join(', ') : '';
+  }
+  function listSum(r) {
+    var l = D.items.filter(function (i) { return i.requestId === r.id && i.price != null; });
+    return l.length ? Math.round(l.reduce(function (a, i) { return a + i.price * i.qty; }, 0) * 100) / 100 : null;
+  }
+  function listUnread(u, r) {
+    var rd = D.reads.filter(function (x) { return x.requestId === r.id && x.userId === u.id; })[0], last = rd ? rd.last : 0;
+    return D.messages.filter(function (m) { return m.requestId === r.id && m.authorId !== u.id && !m.deleted && !m.deletedAt && m.id > last; }).length;
+  }
   function presentRequest(u, r) {
     var c = company(r.companyId), staff = u.role !== 'customer', prices = staff || PRICE_ST.indexOf(r.status) >= 0;
     var items = D.items.filter(function (i) { return i.requestId === r.id; });
@@ -344,7 +355,11 @@ function matchIndex() {
       if (u.status !== 'approved') throw E(403, 'forbidden');
       return D.requests.filter(function (r) { return canViewRequest(u, r); }).sort(function (a, b) { return b.updatedAt < a.updatedAt ? -1 : 1; }).map(function (r) {
         var c = company(r.companyId);
-        return { id: r.id, status: r.status, companyId: c.id, companyName: c.name, managerId: c.managerId, itemsCount: D.items.filter(function (i) { return i.requestId === r.id; }).length, createdAt: r.createdAt, updatedAt: r.updatedAt };
+        return { id: r.id, status: r.status, companyId: c.id, companyName: c.name, managerId: c.managerId, managerName: c.managerId ? (byId(D.users, c.managerId) || {}).name : null,
+          address: listAddr(r.objectId ? byId(D.objects, r.objectId) : null), wantDate: r.wantDate || null, wantWindow: r.wantWindow || null,
+          total: u.role === 'picker' || (u.role === 'customer' && PRICE_ST.indexOf(r.status) < 0) ? undefined : listSum(r),
+          unread: u.role === 'customer' || u.role === 'manager' ? listUnread(u, r) : 0,
+          itemsCount: D.items.filter(function (i) { return i.requestId === r.id; }).length, createdAt: r.createdAt, updatedAt: r.updatedAt };
       });
     }],
     ['POST', /^\/requests$/, function (q, u) {
