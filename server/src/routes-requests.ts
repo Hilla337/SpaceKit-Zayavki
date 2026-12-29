@@ -84,11 +84,23 @@ function canSeePrices(actor: AuthedUser, r: RequestRow): boolean {
   return actor.role !== 'customer' || r.show_prices_early || PRICE_STATUSES.includes(r.status);
 }
 
+/** Записи истории для заказчика: без НДС, внутренних статусов МойСклад и номеров рейсов. */
+export function customerHistory(rows: { text: string; created_at: Date }[]): { text: string; created_at: Date }[] {
+  return rows
+    .filter((h) => !/НДС|^Статус заказа в МойСклад|позиции не совпали/.test(h.text))
+    .map((h) => ({
+      created_at: h.created_at,
+      text: h.text.replace(/^В МойСклад оформлена отгрузка/, 'Оформлена отгрузка').replace('Заказ отменён в МойСклад, заявка отменена', 'Заявка отменена')
+        .replace(/, рейс №\d+, точка \d+$/, '').replace(/ \(рейс №\d+\)$/, ''),
+    }));
+}
+
 function presentItem(i: ItemRow, staff: boolean, prices: boolean, suggest?: Suggestion[]) {
   const qty = Number(i.qty);
   const price = i.price === null ? null : Number(i.price);
-  // skuName — подобранный товар из каталога: его видят все, включая сборщика (ищет на складе именно его).
-  const base = { id: i.id, name: i.name, skuName: i.sku_name ?? null, qty, unit: i.unit, note: i.note, url: i.url, store: i.store };
+  // skuName — подобранный товар из каталога: его видят все сотрудники (сборщик ищет на складе именно его),
+  // заказчик — вместе с ценами: до отправки на подтверждение подбор черновой, менеджер его ещё проверяет.
+  const base = { id: i.id, name: i.name, skuName: staff || prices ? i.sku_name ?? null : null, qty, unit: i.unit, note: i.note, url: i.url, store: i.store };
   const priced = prices ? { price, total: price === null ? null : Math.round(price * qty * 100) / 100 } : {};
   const internal = staff
     ? { storeCode: i.store_code, matchState: i.match_state, skuId: i.sku_id, picked: i.picked, shipped: i.shipped, autoMatch: !!i.auto_match, ...(suggest ? { suggest } : {}) }
@@ -377,7 +389,7 @@ export function registerRequestRoutes(app: FastifyInstance, deps: Deps): void {
       status: r.status,
       companyId: r.company_id,
       companyName: r.company_name,
-      managerId: r.manager_id,
+      ...(u.role === 'customer' ? {} : { managerId: r.manager_id }),
       itemsCount: r.items_count,
       createdAt: r.created_at,
       updatedAt: r.updated_at,
@@ -426,7 +438,7 @@ export function registerRequestRoutes(app: FastifyInstance, deps: Deps): void {
       status: r.status,
       companyId: r.company_id,
       companyName: r.company_name,
-      managerId: r.manager_id,
+      ...(staff ? { managerId: r.manager_id } : {}),
       changeComment: r.change_comment,
       wantDate: r.want_date,
       wantWindow: r.want_window,
@@ -458,7 +470,7 @@ export function registerRequestRoutes(app: FastifyInstance, deps: Deps): void {
         at: x.created_at,
         itemIds: shipItems.rows.filter((si) => si.shipment_id === x.id).map((si) => si.item_id),
       })),
-      history: history.rows.filter((h) => staff || !/НДС/.test(h.text)).map((h) => ({ text: h.text, at: h.created_at })),
+      history: (staff ? history.rows : customerHistory(history.rows)).map((h) => ({ text: h.text, at: h.created_at })),
     };
   });
 
@@ -588,7 +600,7 @@ export function registerRequestRoutes(app: FastifyInstance, deps: Deps): void {
     if (!r || u.role !== 'customer' || !canViewRequest(u, requestInfo(r), companyInfo(r))) return reply.code(404).send({ error: 'not_found' });
     const items = (await db.query<{ name: string; qty: string; unit: string | null; url: string | null; store: string | null; store_code: string | null; sku_id: number | null; sku_name: string | null }>(
       `SELECT i.name, i.qty, i.unit, i.url, i.store, i.store_code, c.id AS sku_id, c.name AS sku_name
-       FROM request_items i LEFT JOIN catalog c ON c.id = i.sku_id AND c.active WHERE i.request_id = $1 ORDER BY i.id`, [id])).rows;
+       FROM request_items i LEFT JOIN catalog c ON c.id = i.sku_id AND c.active AND ($2 OR c.name = i.name) WHERE i.request_id = $1 ORDER BY i.id`, [id, canSeePrices(u, r)])).rows;
     return {
       objectId: r.object_id,
       // Подобранный товар повторяем нашим товаром из каталога (сразу с ценой продажи), остальное — строкой, как писал заказчик.

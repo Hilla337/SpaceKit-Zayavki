@@ -178,7 +178,7 @@ function matchIndex() {
   // ---------- представление (как в API) ----------
   function presentItem(i, staff, prices) {
     var sku = i.skuId ? byId(D.catalog, i.skuId) : null;
-    var x = { id: i.id, name: i.name, skuName: sku ? sku.name : null, qty: i.qty, unit: i.unit, note: i.note || null, url: i.url, store: i.store };
+    var x = { id: i.id, name: i.name, skuName: sku && (staff || prices) ? sku.name : null, qty: i.qty, unit: i.unit, note: i.note || null, url: i.url, store: i.store };
     if (prices) { x.price = i.price; x.total = i.price === null ? null : Math.round(i.price * i.qty * 100) / 100; }
     if (staff) {
       x.storeCode = i.code; x.matchState = i.skuId ? 'found' : 'none'; x.skuId = i.skuId; x.picked = false; x.shipped = i.shipped; x.autoMatch = !!i.auto;
@@ -387,6 +387,8 @@ function matchIndex() {
       }) };
     }],
     ['GET', /^\/stats\/sales$/, function (q, u) { var st = demoStats(q, u); st.claims = demoClaimStats(u, st.managerId); return st; }],
+    // печатные формы делает МойСклад, в демо его нет
+    ['GET', /^\/requests\/(\d+)\/forms$/, function () { return []; }],
     // претензии (как routes-claims.ts)
     ['GET', /^\/requests\/(\d+)\/claims$/, function (q, u, m) {
       var r = byId(D.requests, Number(m[1])); if (!r || !canViewRequest(u, r)) throw E(404, 'not_found');

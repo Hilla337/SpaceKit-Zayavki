@@ -4,6 +4,7 @@
 
 Object.assign(ERR, {
   not_delivered: 'Претензию можно отправить после отгрузки или доставки', text_required: 'Опишите, что случилось', photo_required: 'Приложите фото или видео',
+  internal_form: 'Эта форма внутренняя, заказчику её отправить нельзя', not_confirmed: 'Документы можно отправить после подтверждения заявки',
   resolution_required: 'Напишите, как решили или почему отклоняете', bad_items: 'Товар не найден в заявке', bad_attachment: 'Файл не найден, загрузите ещё раз',
 });
 
@@ -227,6 +228,59 @@ var CRM = (function () {
     claimAct(t.getAttribute('data-claim-act'), Number(t.getAttribute('data-id')));
   });
 
+  // ---------- документы: печатные формы МойСклад ----------
+  var FM = { key: null, docs: null };
+  function fmKey(r) { return r.id + ':' + r.status + ':' + (r.msOrder || '') + ':' + (r.shipments || []).length; }
+  function formsHtml(r) {
+    var docs = FM.key === fmKey(r) ? FM.docs : null;
+    if (!docs || !docs.length) return '';
+    var send = S.me.role !== 'picker' && ['assembly', 'partial', 'shipped'].indexOf(r.status) >= 0;
+    return '<h2>Документы</h2>' + docs.map(function (d) {
+      return '<div class="card doc" style="margin-bottom:8px"><b>' + esc(d.title) + '</b><div class="row" style="margin-top:8px;gap:8px;flex-wrap:wrap">' +
+        '<select class="inp" data-form-sel="' + esc(d.key) + '" style="flex:1 1 200px;min-width:0">' + d.forms.map(function (f) { return '<option value="' + esc(f.id) + '" data-ext="' + (f.forCustomer ? 1 : 0) + '">' + esc(f.name) + (f.forCustomer ? '' : ' (внутренняя)') + '</option>'; }).join('') + '</select>' +
+        '<button class="btn sm pri" data-form-act="print" data-doc="' + esc(d.key) + '">Открыть и напечатать</button>' +
+        (send ? '<button class="btn sm" data-form-act="send" data-doc="' + esc(d.key) + '">Отправить заказчику</button>' : '') + '</div></div>';
+    }).join('');
+  }
+  function syncSend(sel) {
+    var b = sel.closest('.doc').querySelector('[data-form-act="send"]'), o = sel.options[sel.selectedIndex];
+    if (b) b.style.display = o && o.getAttribute('data-ext') === '1' ? '' : 'none';
+  }
+  function loadForms(r) {
+    var k = fmKey(r);
+    if (FM.key === k) { document.querySelectorAll('[data-form-sel]').forEach(syncSend); return; }
+    FM.key = k; FM.docs = null;
+    if (!r.msOrder && !(r.shipments || []).length) return;
+    api('GET', '/requests/' + r.id + '/forms').then(function (l) {
+      if (FM.key !== k) return;
+      FM.docs = l; var b = $('formsBox');
+      if (b && S.req && S.req.id === r.id) { b.innerHTML = formsHtml(S.req); b.querySelectorAll('[data-form-sel]').forEach(syncSend); }
+    }).catch(function () { if (FM.key === k) FM.key = null; });
+  }
+  document.addEventListener('change', function (ev) { if (ev.target.hasAttribute && ev.target.hasAttribute('data-form-sel')) syncSend(ev.target); });
+  document.addEventListener('click', function (ev) {
+    var t = ev.target.closest && ev.target.closest('[data-form-act]');
+    if (!t || t.disabled) return;
+    var id = S.req.id, sel = t.closest('.doc').querySelector('[data-form-sel]'), body = { doc: t.getAttribute('data-doc'), form: sel.value };
+    var done = function () { t.disabled = false; };
+    if (t.getAttribute('data-form-act') === 'send') {
+      var name = sel.options[sel.selectedIndex].textContent;
+      return ask('Отправить заказчику «' + name + '»? PDF придёт ему в переписку.', { ok: 'Отправить' }).then(function (y) {
+        if (!y) return;
+        t.disabled = true;
+        return api('POST', '/requests/' + id + '/print/send', body).then(function () { toast('Документ отправлен заказчику'); S.chat = null; loadChat(true); }).catch(fail).then(done);
+      });
+    }
+    // Вкладку открываем сразу по нажатию: после ожидания ответа браузер счёл бы её всплывающей рекламой.
+    var w = window.open('', '_blank');
+    if (w) w.document.write('<title>Документ</title><p style="font:16px sans-serif;padding:24px">МойСклад готовит документ…</p>');
+    t.disabled = true;
+    api('POST', '/requests/' + id + '/print', body).then(function (f) { return fetchParts('/print/' + f.key).then(function (b) {
+      var u = URL.createObjectURL(b);
+      if (w && !w.closed) w.location.href = u; else { var a = document.createElement('a'); a.href = u; a.download = f.name; a.click(); }
+    }); }).catch(function (e) { if (w) w.close(); fail(e); }).then(done);
+  });
+
   function nav(me) {
     var n = me.role === 'admin' || me.role === 'manager' ? [['#/stats', 'Сводка']] : [];
     if (me.status === 'approved' && ['admin', 'manager', 'logist', 'picker'].indexOf(me.role) >= 0) n.push(['#/claims', 'Претензии']);
@@ -254,6 +308,7 @@ var CRM = (function () {
       'Заказчик забыл пароль: «Клиенты» → «Люди и пароли» → код сброса. Отправьте код заказчику в WhatsApp, он действует сутки.',
       '<b>Сводка:</b> деньги за период, воронка, скорость ответа, зависшие заявки и клиенты, которые давно не заказывали. О зависшей заявке напоминание приходит само (днём).',
       '<b>Долги:</b> по отгрузкам МойСклад, красный — неделя и больше без оплаты.',
+      '<b>Документы:</b> в заявке после подтверждения — блок «Документы»: формы заказа и отгрузок из МойСклад. «Открыть и напечатать» — на бумагу, «Отправить заказчику» — PDF в переписку. Внутренние формы («Сборщикам», «Курьерам») заказчику не отправить.',
       '<b>Претензии:</b> о новой придёт уведомление. «Взять в работу» → «Решить» (напишите, как решили: замена, допоставка, скидка) или «Отклонить» с причиной. Заказчик получит ответ. Претензию со слов клиента по телефону можно завести самому: «Претензия от клиента» в заявке.',
     ]],
     ['admin', 'Руководитель (админ)', [
@@ -293,5 +348,5 @@ var CRM = (function () {
     if (h === '/claims' && handler(null)) { CL.page = true; viewClaims(); return true; }
     return false;
   }
-  return { route: route, nav: nav, claimsHtml: claimsHtml, afterRender: afterRender };
+  return { route: route, nav: nav, claimsHtml: claimsHtml, afterRender: afterRender, formsHtml: formsHtml, loadForms: loadForms };
 })();

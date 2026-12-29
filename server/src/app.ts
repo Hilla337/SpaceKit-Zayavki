@@ -9,10 +9,11 @@ import { registerOcrRoutes } from './routes-ocr.js';
 import { registerLogisticsRoutes } from './routes-logistics.js';
 import { registerStatsRoutes } from './routes-stats.js';
 import { registerClaimRoutes } from './routes-claims.js';
+import { registerPrintRoutes } from './routes-print.js';
 import type { Geocoder } from './routing.js';
 import { registerRequestRoutes } from './routes-requests.js';
 import { registerShipRoutes } from './routes-ship.js';
-import type { MsEvents, MsGateway } from './moysklad.js';
+import type { MsEvents, MsGateway, MsPrint } from './moysklad.js';
 import { handleMsEvent, webhookSecret, type MsWebhookEvent } from './ms-webhook.js';
 import type { Actor, Role } from './types.js';
 
@@ -36,6 +37,8 @@ export interface Deps {
   msDemands?: boolean;
   /** Чтение МойСклад для вебхуков (обратная связь: отгрузки и статусы заказов). */
   msEvents?: MsEvents;
+  /** Печатные формы МойСклад (заказ, отгрузка). Нужен только токен. */
+  msPrint?: MsPrint;
   /** Координаты по адресу объекта для маршрутов (на сервере — OpenStreetMap, в тестах — подстановка). */
   geocode?: Geocoder;
 }
@@ -139,6 +142,7 @@ export function buildApp(deps: Deps): FastifyInstance {
   registerLogisticsRoutes(app, deps);
   registerStatsRoutes(app, deps);
   registerClaimRoutes(app, deps);
+  registerPrintRoutes(app, deps, clock);
 
   return app;
 }

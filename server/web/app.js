@@ -753,6 +753,7 @@ function renderRequest() {
   }
   if (a.length) h += '<div class="btns">' + a.join('') + '</div>';
   if (window.CRM && role !== 'driver') h += '<div id="claimsBox">' + CRM.claimsHtml(r) + '</div>';
+  if (window.CRM && staff && role !== 'driver' && (own || role !== 'manager')) h += '<div id="formsBox">' + CRM.formsHtml(r) + '</div>';
 
   // отгрузки и история
   if (r.shipments && r.shipments.length) h += '<h2>Отгрузки</h2><div class="card">' + r.shipments.map(function (s) { return '<div class="row"><b>' + esc(s.number) + '</b><span class="sp s">' + s.itemIds.length + ' поз.</span><span class="xs">' + when(s.at) + '</span></div>'; }).join('') + '</div>';
@@ -772,6 +773,7 @@ function renderRequest() {
   S.chatDraft = draftText;
   if (S.chat && $('chat')) { S.chatSig = null; renderComposer(); renderChat(); }
   if (window.CRM && $('claimsBox')) CRM.afterRender(r);
+  if (window.CRM && $('formsBox')) CRM.loadForms(r);
 }
 function btn(kind, label, act, arg) { return '<button class="btn ' + kind + '" data-act="' + act + '"' + (arg ? ' data-arg="' + arg + '"' : '') + '>' + label + '</button>'; }
 
@@ -965,10 +967,13 @@ function chatDownBtn() {
 var CHUNK = 1536 * 1024;
 function blobUrl(id) {
   if (S.blobs[id]) return Promise.resolve(S.blobs[id]);
+  return fetchParts('/attachments/' + id).then(function (b) { S.blobs[id] = URL.createObjectURL(b); return S.blobs[id]; });
+}
+function fetchParts(path) {
   // Частями по CHUNK: вход через API-шлюз Яндекса пропускает до 2,5 МБ в одном ответе.
   var parts = [], type = '';
   function next(from) {
-    return net('/attachments/' + id, { headers: { Authorization: 'Bearer ' + S.token, Range: 'bytes=' + from + '-' + (from + CHUNK - 1) } }, 120000).then(function (r) {
+    return net(path, { headers: { Authorization: 'Bearer ' + S.token, Range: 'bytes=' + from + '-' + (from + CHUNK - 1) } }, 120000).then(function (r) {
       if (!r.ok) throw new Error('Файл недоступен');
       type = r.headers.get('content-type') || type;
       var m = /\/(\d+)$/.exec(r.headers.get('content-range') || '');
@@ -979,7 +984,7 @@ function blobUrl(id) {
       });
     });
   }
-  return next(0).then(function () { S.blobs[id] = URL.createObjectURL(new Blob(parts, { type: type })); return S.blobs[id]; });
+  return next(0).then(function () { return new Blob(parts, { type: type }); });
 }
 function loadMedia(box) {
   box.querySelectorAll('[data-att]').forEach(function (el) {

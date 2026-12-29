@@ -59,7 +59,12 @@ test('желаемая дата доставки: при создании, пр�
 });
 
 test('повторить заказ: подобранные позиции нашим товаром, остальное строкой; только своему заказчику', async () => {
+  // Пока менеджер не показал цены, подбор черновой: заказчику возвращается его собственная строка.
+  assert.deepEqual((await call(ann, 'GET', `/requests/${rq}/repeat`)).json().items[0].skuId, undefined);
+  const early = (v: boolean) => db.query('UPDATE companies SET show_prices_early = $2 WHERE id = (SELECT company_id FROM requests WHERE id = $1)', [rq, v]);
+  await early(true);
   const r = await call(ann, 'GET', `/requests/${rq}/repeat`);
+  await early(false);
   assert.equal(r.statusCode, 200, r.body);
   const d = r.json();
   assert.ok(d.objectId);

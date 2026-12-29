@@ -7,7 +7,7 @@
  */
 import { buildApp } from '../src/app.js';
 import { hashPassword } from '../src/auth.js';
-import type { MsGateway } from '../src/moysklad.js';
+import type { MsGateway, MsPrint } from '../src/moysklad.js';
 import { createTestDb } from './db-helper.js';
 
 const db = await createTestDb();
@@ -21,7 +21,21 @@ const ms: MsGateway = {
 };
 // Адрес → точка без внешнего сервиса: детерминированно вокруг Москвы.
 const geocode = async (a: string) => { let h = 0; for (const ch of a) h = (h * 31 + ch.charCodeAt(0)) >>> 0; return { lat: 55.6 + (h % 300) / 1000, lon: 37.4 + ((h >> 9) % 400) / 1000 }; };
-const app = buildApp({ db, pepper: 'dev', trustProxy: 0, ms, logger: false, geocode });
+// Печатные формы: вместо МойСклад простой PDF.
+const pdfText = (t: string) => Buffer.from(`%PDF-1.4
+1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj
+2 0 obj<</Type/Pages/Kids[3 0 R]/Count 1>>endobj
+3 0 obj<</Type/Page/Parent 2 0 R/MediaBox[0 0 595 842]/Contents 4 0 R/Resources<</Font<</F 5 0 R>>>>>>endobj
+4 0 obj<</Length ${t.length + 35}>>stream
+BT /F 24 Tf 60 760 Td (${t}) Tj ET
+endstream endobj
+5 0 obj<</Type/Font/Subtype/Type1/BaseFont/Helvetica>>endobj
+trailer<</Root 1 0 R>>`);
+const msPrint: MsPrint = {
+  forms: async (d) => (d === 'demand' ? ['Расходная накладная', 'ТОРГ-12', 'УПД', 'Сборочный лист'] : ['Заказ (с лого, без печати и подписи)', 'Курьерам', 'Сборщикам']).map((name, i) => ({ id: `${d}${i}`, name, meta: {} })),
+  pdf: async (d, id) => pdfText(`${d} ${id}`.replace(/[^\x20-\x7e]/g, '')),
+};
+const app = buildApp({ db, pepper: 'dev', trustProxy: 0, ms, msPrint, logger: false, geocode });
 
 await db.query(`UPDATE users SET phone = '+79990000001' WHERE name = 'Филипп Инилеев'`);
 await db.query(`UPDATE users SET phone = '+79990000002' WHERE name = 'Татьяна Чех'`);
@@ -73,6 +87,9 @@ await db.query(`INSERT INTO request_items (request_id, name, qty, unit, match_st
 const shippedR = (await db.query<{ id: number }>(`INSERT INTO requests (company_id, created_by, status, object_id, no_delivery) VALUES ($1, $2, 'shipped', (SELECT max(id) FROM objects), true) RETURNING id`, [c, cust])).rows[0]!.id;
 await db.query(`INSERT INTO request_items (request_id, name, qty, unit, match_state, sku_id, price, shipped) SELECT $1, name, 40, 'лист', 'found', id, price, true FROM catalog WHERE ms_id = 'p5'`, [shippedR]);
 await db.query(`INSERT INTO request_items (request_id, name, qty, unit, match_state, sku_id, price, shipped) SELECT $1, name, 10, 'меш', 'found', id, price, true FROM catalog WHERE ms_id = 'p2'`, [shippedR]);
+
+await db.query(`UPDATE requests SET ms_order_id = 'dev-order', ms_order_name = '02401' WHERE id = $1`, [shippedR]);
+await db.query(`INSERT INTO shipments (request_id, number, ms_shipment_id) VALUES ($1, '01980', 'dev-demand')`, [shippedR]);
 
 await db.query(`INSERT INTO ms_demands (ms_id, name, moment, counterparty_id, counterparty_name, sum, payed) VALUES
   ('d1', '00101', now() - interval '16 days', '00000000-0000-4000-8000-0000000000aa', 'Профит Рум', 409949, 66044),

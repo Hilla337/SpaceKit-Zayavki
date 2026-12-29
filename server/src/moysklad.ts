@@ -21,6 +21,30 @@ export class MoySklad {
     return this.request<T>('POST', path, body);
   }
 
+  /** Готовый PDF документа по шаблону МойСклад: он отвечает ссылкой на файл, скачиваем её без токена. */
+  async exportPdf(path: string, templateMeta: unknown): Promise<Buffer> {
+    for (let attempt = 1; ; attempt++) {
+      const res = await this.f(`${BASE}${path}`, {
+        method: 'POST', redirect: 'manual',
+        headers: { Authorization: `Bearer ${this.token}`, 'Accept-Encoding': 'gzip', 'Content-Type': 'application/json' },
+        body: JSON.stringify({ template: { meta: templateMeta }, extension: 'pdf' }),
+      });
+      if (res.status === 429 && attempt < 5) {
+        await new Promise((r) => setTimeout(r, this.pauseMs * attempt * 3));
+        continue;
+      }
+      let file = res;
+      if (res.status >= 300 && res.status < 400) {
+        const url = new URL(res.headers.get('location') ?? '', BASE);
+        if (url.protocol !== 'https:' || !url.hostname.endsWith('.moysklad.ru')) throw new MsError('МойСклад вернул неизвестный адрес файла');
+        file = await this.f(url.href, {});
+      }
+      const data = file.ok ? Buffer.from(await file.arrayBuffer()) : null;
+      if (!data || data.subarray(0, 5).toString('latin1') !== '%PDF-') throw new MsError(`МойСклад ${file.status}: не удалось получить печатную форму`);
+      return data;
+    }
+  }
+
   private async request<T>(method: 'GET' | 'POST', pathAndQuery: string, body?: unknown): Promise<T> {
     for (let attempt = 1; ; attempt++) {
       const headers: Record<string, string> = { Authorization: `Bearer ${this.token}`, 'Accept-Encoding': 'gzip' };
@@ -152,9 +176,10 @@ export interface MsWriterOptions {
 
 /** Поля объекта → доп. поля проекта в МойСклад (по названиям, как они заведены у Spacekit). */
 const PROJECT_ATTRS: [keyof ObjectFields, string][] = [
-  ['jk', 'Название ЖК'], ['street', 'Улица'], ['house', 'Дом'], ['entrance', 'Подъезд'], ['floor', 'Этаж'], ['apt', 'Квартира'],
-  ['height', 'Ограничение по высоте'], ['lift', 'Лифт'], ['resp', 'Ответственное лицо'], ['respPhone', 'Телефон ответственного'],
-  ['district', 'Район'], ['parking', 'Паркинг'], ['pass', 'Пропуск'], ['dominfo', 'Дом инфо'],
+  ['jk', 'Название ЖК'], ['jk', 'Название объекта'], ['street', 'Улица'], ['house', 'Дом'], ['entrance', 'Подъезд'], ['floor', 'Этаж'], ['apt', 'Квартира'],
+  ['height', 'Ограничение по высоте'], ['height', 'Ограничение по высоте, м'], ['lift', 'Лифт'], ['resp', 'Ответственное лицо'], ['respPhone', 'Телефон ответственного'],
+  ['district', 'Район'], ['parking', 'Паркинг'], ['parking', 'Подземный паркинг'], ['pass', 'Пропуск'],
+  ['dominfo', 'Дом инфо'], ['dominfo', 'Доп. инфо'], // у части полей два названия: в МойСклад их переименовали, работают оба
 ];
 
 /** «есть», «да», «нужен» → true; «нет», «не нужен», пусто → false. */
@@ -175,7 +200,7 @@ const positions = (ps: MsPosition[], vatRate: number | null) =>
 /** Счёт с НДС: НДС включён в цену (как в ручных заказах Spacekit), ставка в каждой строке. Без него — настройки МойСклад по умолчанию. */
 const vatFields = (vatRate: number | null) => (vatRate !== null ? { vatEnabled: true, vatIncluded: true } : {});
 
-type AttrMeta = { meta: unknown; name: string; type: string };
+type AttrMeta = { meta: unknown; name: string; type: string; customEntityMeta?: { href: string } };
 
 /** Настоящая запись в МойСклад через REST API. */
 export class MsWriter implements MsGateway {
@@ -218,11 +243,29 @@ export class MsWriter implements MsGateway {
       const raw = p.fields[field]?.trim();
       const a = this.projectAttrs.get(attrName);
       if (!raw || !a) continue;
-      const value = a.type === 'boolean' ? yesNo(raw) : field === 'lift' ? raw[0]!.toUpperCase() + raw.slice(1) : raw;
-      attributes.push({ meta: a.meta, value });
+      const value = await this.attrValue(a, field, raw);
+      if (value !== null) attributes.push({ meta: a.meta, value });
     }
     const created = await this.ms.post<{ id: string }>('/entity/project', { name: p.name, externalCode: p.key, attributes });
     return created.id;
+  }
+
+  /** Значение под тип поля. Не подходит (нет такого в справочнике, не число) — поле пропускаем, заказ из-за него не срываем. */
+  private async attrValue(a: AttrMeta, field: keyof ObjectFields, raw: string): Promise<unknown> {
+    if (a.type === 'boolean') return yesNo(raw);
+    if (a.type === 'double' || a.type === 'long') {
+      const n = Number(/\d+(?:[.,]\d+)?/.exec(raw)?.[0]?.replace(',', '.') ?? NaN);
+      return Number.isFinite(n) ? (a.type === 'long' ? Math.round(n) : n) : null;
+    }
+    if (a.type === 'customentity') {
+      const dict = idFromHref(a.customEntityMeta?.href);
+      if (!dict) return null;
+      const norm = (s: string) => s.trim().toLowerCase().replace(/ё/g, 'е');
+      const rows = (await this.ms.get<{ rows: { name: string; meta: unknown }[] }>(`/entity/customentity/${dict}?limit=1000`)).rows;
+      const hit = rows.find((x) => norm(x.name) === norm(raw));
+      return hit ? { meta: hit.meta } : null;
+    }
+    return field === 'lift' ? raw[0]!.toUpperCase() + raw.slice(1) : raw;
   }
 
   async createOrder(o: { key: string; counterpartyId: string; projectId: string | null; description: string; positions: MsPosition[]; vatRate: number | null }): Promise<{ id: string; name: string }> {
@@ -306,6 +349,38 @@ export interface MsDemandInfo {
 export interface MsEvents {
   getDemand(id: string): Promise<MsDemandInfo | null>;
   getOrderState(id: string): Promise<string | null>;
+}
+
+// ---------------- Печатные формы ----------------
+
+/** Документы, которые печатаем. Счёт покупателю сюда не добавлять: см. routes-print.ts. */
+export type MsFormDoc = 'customerorder' | 'demand';
+export interface MsForm { id: string; name: string; meta: unknown }
+export interface MsPrint {
+  forms(doc: MsFormDoc): Promise<MsForm[]>;
+  pdf(doc: MsFormDoc, id: string, form: MsForm): Promise<Buffer>;
+}
+
+export class MsPrinter implements MsPrint {
+  private cache = new Map<MsFormDoc, { at: number; forms: MsForm[] }>();
+  constructor(private readonly ms: MoySklad) {}
+
+  /** Свои шаблоны первыми, затем встроенные. Список помним 10 минут. */
+  async forms(doc: MsFormDoc): Promise<MsForm[]> {
+    const c = this.cache.get(doc);
+    if (c && Date.now() - c.at < 600_000) return c.forms;
+    const forms: MsForm[] = [];
+    for (const kind of ['customtemplate', 'embeddedtemplate']) {
+      const r = await this.ms.get<{ rows?: { id?: string; name: string; meta: { href: string } }[] }>(`/entity/${doc}/metadata/${kind}`);
+      for (const t of r.rows ?? []) forms.push({ id: t.id ?? idFromHref(t.meta.href)!, name: t.name, meta: t.meta });
+    }
+    this.cache.set(doc, { at: Date.now(), forms });
+    return forms;
+  }
+
+  pdf(doc: MsFormDoc, id: string, form: MsForm): Promise<Buffer> {
+    return this.ms.exportPdf(`/entity/${doc}/${encodeURIComponent(id)}/export/`, form.meta);
+  }
 }
 
 /** Чтение для вебхуков и регистрация самих вебхуков. */

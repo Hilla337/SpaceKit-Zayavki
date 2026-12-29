@@ -2,7 +2,7 @@ import { buildApp } from './app.js';
 import { ensureBootstrapAdmin } from './bootstrap.js';
 import { config } from './config.js';
 import { createPgDb } from './db.js';
-import { MoySklad, MsReader, MsWriter, syncCatalog, syncDemands, syncStock, type MsCounterparty, type MsDemandRow, type MsProduct, type MsStockRow } from './moysklad.js';
+import { MoySklad, MsPrinter, MsReader, MsWriter, syncCatalog, syncDemands, syncStock, type MsCounterparty, type MsDemandRow, type MsProduct, type MsStockRow } from './moysklad.js';
 import { nominatimGeocoder } from './routing.js';
 import { webhookSecret } from './ms-webhook.js';
 import { startPushWorker, vapidKeys, WebPushSender } from './push.js';
@@ -18,7 +18,8 @@ const ms = config.msWrite
   ? new MsWriter(new MoySklad(process.env.MS_TOKEN ?? ''), { organizationId: config.msOrganizationId, storeId: config.msStoreId, orderState: config.msOrderState })
   : undefined;
 const msEvents = process.env.MS_TOKEN && config.msWebhooks ? new MsReader(new MoySklad(process.env.MS_TOKEN)) : undefined;
-const app = buildApp({ db, pepper: config.authPepper, logger: true, trustProxy: config.trustProxyHops, ms, msDemands: config.msDemands, msEvents, geocode: nominatimGeocoder() });
+const msPrint = process.env.MS_TOKEN ? new MsPrinter(new MoySklad(process.env.MS_TOKEN)) : undefined;
+const app = buildApp({ db, pepper: config.authPepper, logger: true, trustProxy: config.trustProxyHops, ms, msDemands: config.msDemands, msEvents, msPrint, geocode: nominatimGeocoder() });
 app.log.info(ms ? 'МойСклад: запись включена' : 'МойСклад: запись выключена (MS_WRITE не равен 1)');
 
 // Связь с МойСклад: итог последней загрузки каталога и остатков. Без токена и личных данных,
