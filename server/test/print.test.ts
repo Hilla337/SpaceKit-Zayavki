@@ -57,13 +57,14 @@ test('формы: заказ и отгрузка из МойСклад, внут
   const l = (await call(phil, 'GET', `/requests/${rq}/forms`)).json();
   assert.deepEqual(l.map((d: any) => [d.title, d.forms.map((x: any) => [x.name, x.forCustomer])]), [
     ['Заказ 02401', [['Заказ (с лого, без печати и подписи)', true], ['Сборщикам', false]]],
-    ['Отгрузка 01980', [['ТОРГ-12', true], ['Сборочный лист', false]]],
+    ['Отгрузка 01980', [['ТОРГ-12', false], ['Сборочный лист', false]]],
   ]);
   assert.ok(!seen.some((x) => x.url.includes('invoiceout')));
   assert.equal((await call(tanya, 'GET', `/requests/${rq}/forms`)).statusCode, 404);
   assert.equal((await call(ann, 'GET', `/requests/${rq}/forms`)).statusCode, 403);
   assert.equal((await call(ann, 'POST', `/requests/${rq}/print`, { doc: 'order', form: 'z2' })).statusCode, 403);
-  for (const n of ['Курьерам', 'Сборщикам', 'Сборочный лист', 'Актуальная закупка', 'Новый шаблон', 'Накладная без печати и подписи']) assert.equal(customerForm(n), false, n);
+  for (const n of ['Курьерам', 'Сборщикам', 'Сборочный лист', 'Актуальная закупка', 'Новый шаблон', 'Накладная без печати и подписи']) assert.equal(customerForm(n, true), false, n);
+  assert.equal(customerForm('Расходная накладная', false), true);
 });
 
 test('печать: PDF частями, только тому, кто его запросил; токен на файловый сервер не уходит', async () => {
@@ -87,6 +88,9 @@ test('электронная форма: заказчик получает PDF �
   assert.equal((await call(phil, 'POST', `/requests/${rq}/print/send`, { doc: 'order', form: 'z2' })).json().error, 'internal_form');
   assert.equal((await call(picker, 'POST', `/requests/${rq}/print/send`, { doc: 'order', form: 'z1' })).statusCode, 403);
   const ship = (await call(phil, 'GET', `/requests/${rq}/forms`)).json()[1].key;
+  // ТОРГ-12 печатает НДС: только тем, кто берёт счёт с НДС.
+  assert.equal((await call(phil, 'POST', `/requests/${rq}/print/send`, { doc: ship, form: 'd1' })).json().error, 'internal_form');
+  await db.query('UPDATE requests SET vat_invoice = true WHERE id = $1', [rq]);
   assert.equal((await call(phil, 'POST', `/requests/${rq}/print/send`, { doc: ship, form: 'd1' })).statusCode, 200);
   const m = (await call(ann, 'GET', `/requests/${rq}/messages`)).json().at(-1);
   assert.equal(m.attachment.name, 'ТОРГ-12 — Отгрузка 01980.pdf');

@@ -13,7 +13,10 @@ import { addHistory, customersOfCompany, notifyUsers } from './services.js';
  */
 
 /** Заказчику можно отправить только эти формы. Всё незнакомое — внутреннее (в «Сборщикам», например, видны поставщики). */
-export const customerForm = (name: string): boolean => /^(заказ|расходная накладная|торг-12|упд|товарный чек|акт|транспортная накладная)(?![а-яё])/i.test(name.trim());
+export const customerForm = (name: string, vatInvoice: boolean): boolean =>
+  /^(заказ|расходная накладная|транспортная накладная)(?![а-яё])/i.test(name.trim()) ||
+  // В этих формах печатается НДС: только клиентам, которые берут счёт с НДС, остальным НДС не показываем.
+  (vatInvoice && /^(торг-12|упд|товарный чек|акт)(?![а-яё])/i.test(name.trim()));
 
 const TTL_MS = 10 * 60_000;
 const MAX_READY = 30;
@@ -70,7 +73,7 @@ export function registerPrintRoutes(app: FastifyInstance, deps: Deps, clock: () 
       const out = [];
       for (const d of await docs(r)) {
         const forms = await deps.msPrint!.forms(d.entity);
-        out.push({ key: d.key, title: d.title, forms: forms.map((f) => ({ id: f.id, name: f.name, forCustomer: customerForm(f.name) })) });
+        out.push({ key: d.key, title: d.title, forms: forms.map((f) => ({ id: f.id, name: f.name, forCustomer: customerForm(f.name, r.vat_invoice) })) });
       }
       return out;
     } catch (err) { return failed(reply, err); }
@@ -121,7 +124,7 @@ export function registerPrintRoutes(app: FastifyInstance, deps: Deps, clock: () 
     try {
       const x = await find(r, req.body);
       if (!x) return reply.code(404).send({ error: 'not_found' });
-      if (!customerForm(x.form.name)) return reply.code(422).send({ error: 'internal_form' });
+      if (!customerForm(x.form.name, r.vat_invoice)) return reply.code(422).send({ error: 'internal_form' });
       // Цены заказчик видит только после отправки на подтверждение; заказ в МойСклад появляется ещё позже, но проверяем явно.
       if (!['assembly', 'partial', 'shipped'].includes(r.status)) return reply.code(409).send({ error: 'not_confirmed' });
       const data = await deps.msPrint!.pdf(x.doc.entity, x.doc.msId, x.form);
