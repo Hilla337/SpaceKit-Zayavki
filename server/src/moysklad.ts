@@ -194,7 +194,7 @@ export function projectName(f: ObjectFields): string {
   return f.jk?.trim() ? `${place} ${f.apt.trim()}` : `${place}, кв ${f.apt.trim()}`;
 }
 
-const meta = (entity: string, id: string) => ({ meta: { href: `${BASE}/entity/${entity}/${id}`, type: entity, mediaType: 'application/json' } });
+export const meta = (entity: string, id: string) => ({ meta: { href: `${BASE}/entity/${entity}/${id}`, type: entity, mediaType: 'application/json' } });
 const positions = (ps: MsPosition[], vatRate: number | null) =>
   ps.map((p) => ({ quantity: p.qty, price: Math.round(p.price * 100), assortment: meta('product', p.productId), ...(vatRate !== null ? { vat: vatRate } : {}) }));
 /** Счёт с НДС: НДС включён в цену (как в ручных заказах Spacekit), ставка в каждой строке. Без него — настройки МойСклад по умолчанию. */
@@ -308,7 +308,7 @@ export class MsWriter implements MsGateway {
 
 // ---------------- Остатки и обратная связь из МойСклад ----------------
 
-const idFromHref = (href: string | undefined): string | null => (href ? (href.split('?')[0]!.split('/').pop() ?? null) : null);
+export const idFromHref = (href: string | undefined): string | null => (href ? (href.split('?')[0]!.split('/').pop() ?? null) : null);
 
 export interface MsStockRow { meta: { href: string; type: string }; quantity?: number; stock?: number }
 

@@ -87,7 +87,7 @@ function canSeePrices(actor: AuthedUser, r: RequestRow): boolean {
 /** Записи истории для заказчика: без НДС, внутренних статусов МойСклад и номеров рейсов. */
 export function customerHistory(rows: { text: string; created_at: Date }[]): { text: string; created_at: Date }[] {
   return rows
-    .filter((h) => !/НДС|^Статус заказа в МойСклад|позиции не совпали/.test(h.text))
+    .filter((h) => !/НДС|^Статус заказа в МойСклад|позиции не совпали|^Закупка:/.test(h.text))
     .map((h) => ({
       created_at: h.created_at,
       text: h.text.replace(/^В МойСклад оформлена отгрузка/, 'Оформлена отгрузка').replace('Заказ отменён в МойСклад, заявка отменена', 'Заявка отменена')

@@ -10,6 +10,8 @@ import { registerLogisticsRoutes } from './routes-logistics.js';
 import { registerStatsRoutes } from './routes-stats.js';
 import { registerClaimRoutes } from './routes-claims.js';
 import { registerPrintRoutes } from './routes-print.js';
+import { registerPurchaseRoutes } from './routes-purchases.js';
+import type { MsPurchases } from './ms-purchases.js';
 import type { Geocoder } from './routing.js';
 import { registerRequestRoutes } from './routes-requests.js';
 import { registerShipRoutes } from './routes-ship.js';
@@ -39,6 +41,10 @@ export interface Deps {
   msEvents?: MsEvents;
   /** Печатные формы МойСклад (заказ, отгрузка). Нужен только токен. */
   msPrint?: MsPrint;
+  /** Закупки: заказы поставщикам и приёмки. Нужна запись в МойСклад; включает админ в настройках. */
+  msPurchases?: MsPurchases;
+  /** Обновить историю закупок в фоне (сразу после включения). */
+  syncPurchases?: () => void;
   /** Координаты по адресу объекта для маршрутов (на сервере — OpenStreetMap, в тестах — подстановка). */
   geocode?: Geocoder;
 }
@@ -143,6 +149,7 @@ export function buildApp(deps: Deps): FastifyInstance {
   registerStatsRoutes(app, deps);
   registerClaimRoutes(app, deps);
   registerPrintRoutes(app, deps, clock);
+  registerPurchaseRoutes(app, deps);
 
   return app;
 }

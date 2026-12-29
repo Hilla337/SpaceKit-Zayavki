@@ -20,6 +20,7 @@ import { config } from './config.js';
 import type { Queryable } from './db.js';
 import { assignCompany, findHintManager } from './hints.js';
 import { parseId } from './routes-companies.js';
+import { seesPurchases } from './routes-purchases.js';
 
 interface UserRow {
   id: number;
@@ -216,6 +217,7 @@ export function registerAuthRoutes(app: FastifyInstance, deps: Deps, clock: () =
     return {
       id: u.id, name: u.name, role: u.role, status: u.status, companyId: u.companyId,
       unreadNotifications: e?.unread ?? 0, smsEnabled: e?.sms_enabled ?? true, smsAvailable: config.smsProvider !== 'none',
+      purchases: await seesPurchases(deps, u),
     };
   });
 

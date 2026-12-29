@@ -262,11 +262,11 @@ function net(url, opt, ms) {
     throw new Error(e && e.name === 'AbortError' ? 'Сервер не ответил. Проверьте интернет и попробуйте ещё раз' : 'Нет связи с сервером. Проверьте интернет и попробуйте ещё раз');
   }));
 }
-function api(method, url, body) {
+function api(method, url, body, ms) {
   var h = { };
   if (S.token) h.Authorization = 'Bearer ' + S.token;
   if (body !== undefined) h['Content-Type'] = 'application/json';
-  return net(url, { method: method, headers: h, body: body === undefined ? undefined : JSON.stringify(body) }).then(function (r) {
+  return net(url, { method: method, headers: h, body: body === undefined ? undefined : JSON.stringify(body) }, ms).then(function (r) {
     if (r.status === 204) return null;
     return r.json().catch(function () { return {}; }).then(function (j) {
       if (r.status === 401 && url.indexOf('/auth/') !== 0) { logoutLocal(); throw new Error(ERR.unauthorized); }
@@ -416,8 +416,9 @@ function fillPushBox() { var b = $('pushBox'); if (b) pushState().then(function 
 function viewSettings() {
   $('app').innerHTML = '<div class="wrap"><h1>Настройки</h1><div class="card"><div class="b">' + esc(S.me.name) + '</div><div class="s">' + esc(ROLE[S.me.role]) + '</div><div id="pushBox"></div>' +
     (S.me.role === 'customer' && S.me.smsAvailable ? '<label class="chk' + (S.me.smsEnabled ? ' on' : '') + '" data-act="toggleSms" style="margin-top:12px"><div class="box">' + (S.me.smsEnabled ? ic('check') : '') + '</div><div>SMS о заявках<div class="xs">Подтверждение, отгрузка, отмена. Уведомления в приложении остаются всегда</div></div></label>' : '') +
-    '<div class="btns"><button class="btn" data-go="#/help">Как пользоваться</button><button class="btn" data-act="changePass">' + ic('key') + 'Сменить пароль</button><button class="btn bad" data-act="logout">' + ic('logout') + 'Выйти</button></div></div></div>';
+    '<div class="btns"><button class="btn" data-go="#/help">Как пользоваться</button><button class="btn" data-act="changePass">' + ic('key') + 'Сменить пароль</button><button class="btn bad" data-act="logout">' + ic('logout') + 'Выйти</button></div></div><div id="buySet"></div></div>';
   fillPushBox();
+  if (window.CRM && S.me.role === 'admin') CRM.loadBuySettings();
 }
 
 // ---------- список заявок ----------
@@ -754,6 +755,7 @@ function renderRequest() {
   if (a.length) h += '<div class="btns">' + a.join('') + '</div>';
   if (window.CRM && role !== 'driver') h += '<div id="claimsBox">' + CRM.claimsHtml(r) + '</div>';
   if (window.CRM && staff && role !== 'driver' && (own || role !== 'manager')) h += '<div id="formsBox">' + CRM.formsHtml(r) + '</div>';
+  if (window.CRM && S.me.purchases && r.msOrder && ['assembly', 'partial', 'shipped'].indexOf(r.status) >= 0 && (own || role !== 'manager')) h += '<div id="buyBox">' + CRM.buyHtml(r) + '</div>';
 
   // отгрузки и история
   if (r.shipments && r.shipments.length) h += '<h2>Отгрузки</h2><div class="card">' + r.shipments.map(function (s) { return '<div class="row"><b>' + esc(s.number) + '</b><span class="sp s">' + s.itemIds.length + ' поз.</span><span class="xs">' + when(s.at) + '</span></div>'; }).join('') + '</div>';
@@ -774,6 +776,7 @@ function renderRequest() {
   if (S.chat && $('chat')) { S.chatSig = null; renderComposer(); renderChat(); }
   if (window.CRM && $('claimsBox')) CRM.afterRender(r);
   if (window.CRM && $('formsBox')) CRM.loadForms(r);
+  if (window.CRM && $('buyBox')) CRM.loadBuy(r);
 }
 function btn(kind, label, act, arg) { return '<button class="btn ' + kind + '" data-act="' + act + '"' + (arg ? ' data-arg="' + arg + '"' : '') + '>' + label + '</button>'; }
 

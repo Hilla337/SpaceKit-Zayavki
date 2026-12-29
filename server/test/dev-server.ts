@@ -9,6 +9,7 @@ import { buildApp } from '../src/app.js';
 import { hashPassword } from '../src/auth.js';
 import type { MsGateway, MsPrint } from '../src/moysklad.js';
 import { createTestDb } from './db-helper.js';
+import { FakePurchases } from './fake-purchases.js';
 
 const db = await createTestDb();
 let n = 2400;
@@ -36,7 +37,7 @@ const msPrint: MsPrint = {
   invoices: async () => ({ orderSum: 33800, invoices: [{ id: 'dev-inv', name: '01131', sum: 40560 }] }),
   pdf: async (d, id) => pdfText(`${d} ${id}`.replace(/[^\x20-\x7e]/g, '')),
 };
-const app = buildApp({ db, pepper: 'dev', trustProxy: 0, ms, msPrint, logger: false, geocode });
+const app = buildApp({ db, pepper: 'dev', trustProxy: 0, ms, msPrint, msPurchases: new FakePurchases(), logger: false, geocode });
 
 await db.query(`UPDATE users SET phone = '+79990000001' WHERE name = 'Филипп Инилеев'`);
 await db.query(`UPDATE users SET phone = '+79990000002' WHERE name = 'Татьяна Чех'`);
@@ -98,6 +99,15 @@ await db.query(`INSERT INTO ms_demands (ms_id, name, moment, counterparty_id, co
   ('d3', '00103', now() - interval '20 days', '00000000-0000-4000-8000-0000000000cc', 'Сити Строй', 12000, 12000)`);
 
 await db.query('UPDATE users SET password_hash = $1 WHERE phone IS NOT NULL', [await hashPassword('123456')]);
+
+// Закупка: заявка на сборке с заказом в МойСклад, история поставщиков. Включается у админа в настройках.
+const buyR = (await db.query<{ id: number }>(`INSERT INTO requests (company_id, created_by, status, ms_order_id, ms_order_name) VALUES ($1, $2, 'assembly', 'buy-order', '02402') RETURNING id`, [c, cust])).rows[0]!.id;
+await db.query(`INSERT INTO request_items (request_id, name, qty, unit, match_state, sku_id, price) SELECT $1, name, 10, 'шт', 'found', id, price FROM catalog WHERE ms_id IN ('p1', 'p2', 'p5', 'p6')`, [buyR]);
+await db.query(`UPDATE catalog SET stock = CASE ms_id WHEN 'p5' THEN 100 WHEN 'p2' THEN 4 ELSE 0 END`);
+await db.query(`INSERT INTO ms_supply_prices (supply_id, product_id, supplier_id, supplier_name, price, moment) VALUES
+  ('s1', 'p1', 'sup-pet', 'Петрович', 3652.45, now() - interval '9 days'), ('s2', 'p1', 'sup-baza', 'СтройБаза', 3900, now() - interval '30 days'), ('s3', 'p2', 'sup-baza', 'СтройБаза', 410, now() - interval '3 days'), ('s4', 'p5', 'sup-pet', 'Петрович', 300, now() - interval '3 days')`);
+await db.query(`INSERT INTO app_settings (key, value) VALUES ('purchase.synced_at', now()::text)`);
+console.log('Закупка: заявка №' + buyR);
 
 const port = Number(process.env.PORT ?? 8080);
 await app.listen({ port, host: '0.0.0.0' });

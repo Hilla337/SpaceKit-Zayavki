@@ -3,6 +3,8 @@ import { ensureBootstrapAdmin } from './bootstrap.js';
 import { config } from './config.js';
 import { createPgDb } from './db.js';
 import { MoySklad, MsPrinter, MsReader, MsWriter, syncCatalog, syncDemands, syncStock, type MsCounterparty, type MsDemandRow, type MsProduct, type MsStockRow } from './moysklad.js';
+import { MsPurchaser, syncSupplies } from './ms-purchases.js';
+import { purchaseMode } from './routes-purchases.js';
 import { nominatimGeocoder } from './routing.js';
 import { webhookSecret } from './ms-webhook.js';
 import { startPushWorker, vapidKeys, WebPushSender } from './push.js';
@@ -19,14 +21,28 @@ const ms = config.msWrite
   : undefined;
 const msEvents = process.env.MS_TOKEN && config.msWebhooks ? new MsReader(new MoySklad(process.env.MS_TOKEN)) : undefined;
 const msPrint = process.env.MS_TOKEN ? new MsPrinter(new MoySklad(process.env.MS_TOKEN)) : undefined;
-const app = buildApp({ db, pepper: config.authPepper, logger: true, trustProxy: config.trustProxyHops, ms, msDemands: config.msDemands, msEvents, msPrint, geocode: nominatimGeocoder() });
+const msPurchases = config.msWrite ? new MsPurchaser(new MoySklad(process.env.MS_TOKEN ?? ''), { organizationId: config.msOrganizationId, storeId: config.msStoreId }) : undefined;
+// История закупок (кто и почём поставлял): только чтение и только если раздел «Закупка» включён.
+let suppliesBusy = false;
+const supplies = async (): Promise<void> => {
+  if (!msPurchases || suppliesBusy || (await purchaseMode(db)) === 'off') return;
+  suppliesBusy = true;
+  try {
+    const r = await syncSupplies(db, new MoySklad(process.env.MS_TOKEN ?? ''));
+    msStatus.supplies = { ok: true, at: new Date().toISOString(), count: r.supplies };
+  } catch (err) {
+    msStatus.supplies = { ok: false, at: new Date().toISOString(), error: msErr(err) };
+    app.log.error({ err }, 'не удалось загрузить приёмки из МойСклад');
+  } finally { suppliesBusy = false; }
+};
+const app = buildApp({ db, pepper: config.authPepper, logger: true, trustProxy: config.trustProxyHops, ms, msDemands: config.msDemands, msEvents, msPrint, msPurchases, syncPurchases: () => { supplies().catch((err) => app.log.error({ err }, 'история закупок')); }, geocode: nominatimGeocoder() });
 app.log.info(ms ? 'МойСклад: запись включена' : 'МойСклад: запись выключена (MS_WRITE не равен 1)');
 
 // Связь с МойСклад: итог последней загрузки каталога и остатков. Без токена и личных данных,
 // только время, количество и текст ошибки МойСклад (сценарий обновления стенда печатает это в журнал).
 type MsRun = { ok: boolean; at: string; count?: number; error?: string } | null;
-const msStatus: { token: boolean; write: boolean; webhooks: boolean; catalog: MsRun; stock: MsRun; demands: MsRun } = {
-  token: Boolean(process.env.MS_TOKEN), write: Boolean(ms), webhooks: Boolean(msEvents), catalog: null, stock: null, demands: null,
+const msStatus: { token: boolean; write: boolean; webhooks: boolean; catalog: MsRun; stock: MsRun; demands: MsRun; supplies: MsRun } = {
+  token: Boolean(process.env.MS_TOKEN), write: Boolean(ms), webhooks: Boolean(msEvents), catalog: null, stock: null, demands: null, supplies: null,
 };
 const msErr = (err: unknown) => (err instanceof Error ? err.message : String(err)).slice(0, 300);
 app.get('/health/ms', async () => msStatus);
@@ -88,6 +104,7 @@ if (config.msSyncHours > 0 && process.env.MS_TOKEN) {
       msStatus.demands = { ok: false, at: new Date().toISOString(), error: msErr(err) };
       app.log.error({ err }, 'не удалось загрузить отгрузки из МойСклад');
     }
+    await supplies();
   };
   setTimeout(syncAll, 5_000).unref();
   const t1 = setInterval(syncAll, config.msSyncHours * 3600_000);

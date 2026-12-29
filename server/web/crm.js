@@ -4,6 +4,7 @@
 
 Object.assign(ERR, {
   not_delivered: 'Претензию можно отправить после отгрузки или доставки', text_required: 'Опишите, что случилось', photo_required: 'Приложите фото или видео',
+  purchases_changed: 'По этой заявке в МойСклад уже что-то изменилось. Список обновлён, проверьте и повторите', bad_purchase: 'Проверьте поставщиков и товары', too_much: 'Принимаете больше, чем заказано. Лишнее добавьте в заказ поставщику в МойСклад', no_ms_order: 'Закупка доступна после подтверждения заявки',
   internal_form: 'Эту форму заказчику отправить нельзя: она внутренняя или в ней виден НДС', not_confirmed: 'Документы можно отправить после подтверждения заявки',
   resolution_required: 'Напишите, как решили или почему отклоняете', bad_items: 'Товар не найден в заявке', bad_attachment: 'Файл не найден, загрузите ещё раз',
 });
@@ -335,11 +336,15 @@ var CRM = (function () {
       'В конце дня «Завершить рейс» и пробег по одометру.',
     ]],
   ];
+  var HELP_BUY = {
+    manager: '<b>Закупка:</b> в заявке после подтверждения — «Заказать у поставщиков». Поставщик и цена подставлены из прошлых приёмок, проверьте их и нажмите «Создать в МойСклад»: на каждого поставщика создастся свой заказ. Заведённое в МойСклад руками приложение видит и второй раз не предлагает. НДС, если нужен, отметьте в МойСклад.',
+    logist: '<b>Приёмка:</b> в заявке, раздел «Закупка» → «Принять товар», укажите, сколько приехало на самом деле. Остаток можно принять позже.',
+  };
   function viewHelp() {
     var r = S.me.role, mine = r === 'picker' ? 'logist' : r;
     var list = r === 'admin' ? HELP : HELP.filter(function (x) { return x[0] === mine || (r === 'manager' && x[0] === 'customer'); });
     var h = '<div class="wrap"><h1>Как пользоваться</h1>' + list.map(function (x) {
-      return '<details class="card crm-help"' + (x[0] === mine ? ' open' : '') + '><summary><b>' + x[1] + '</b></summary><ol>' + x[2].map(function (t) { return '<li>' + t + '</li>'; }).join('') + '</ol></details>';
+      return '<details class="card crm-help"' + (x[0] === mine ? ' open' : '') + '><summary><b>' + x[1] + '</b></summary><ol>' + x[2].concat(S.me.purchases && HELP_BUY[x[0]] ? [HELP_BUY[x[0]]] : []).map(function (t) { return '<li>' + t + '</li>'; }).join('') + '</ol></details>';
     }).join('') + '<p class="xs">Вопрос или что-то не работает — напишите руководителю.</p></div>';
     $('app').innerHTML = h;
   }
@@ -353,5 +358,152 @@ var CRM = (function () {
     if (h === '/claims' && handler(null)) { CL.page = true; viewClaims(); return true; }
     return false;
   }
-  return { route: route, nav: nav, claimsHtml: claimsHtml, afterRender: afterRender, formsHtml: formsHtml, loadForms: loadForms };
+  // ---------- закупка: заказы поставщикам и приёмки (создаются в МойСклад) ----------
+  var BY = { key: null, data: null, err: null, at: 0 };
+  var BY_MODES = [['off', 'Выключена'], ['admin', 'Видит только руководитель'], ['all', 'Видят менеджеры и склад']];
+  function nonce() { var s = ''; while (s.length < 20) s += Math.random().toString(36).slice(2); return s.slice(0, 20); }
+  function left(l) { return Math.max(0, Math.round((l.qty - l.received) * 1000) / 1000); }
+  function plural(n, a, b, c) { var d = n % 10, h = n % 100; return n + ' ' + (d === 1 && h !== 11 ? a : d >= 2 && d <= 4 && (h < 12 || h > 14) ? b : c); }
+  function buyHtml(r) {
+    if (BY.key !== r.id + ':' + r.status) return '<h2>Закупка</h2><p class="xs">Смотрю в МойСклад…</p>';
+    if (BY.err) return '<h2>Закупка</h2><p class="xs">Не удалось получить закупки из МойСклад.</p><button class="btn sm" data-buy="reload">Попробовать ещё раз</button>';
+    if (!BY.data) return '<h2>Закупка</h2><p class="xs">Смотрю в МойСклад…</p>';
+    var x = BY.data, h = '<h2>Закупка</h2>';
+    if (!x.docs.length) h += '<p class="xs">Заказов поставщикам пока нет.</p>';
+    h += x.docs.map(function (d) {
+      var rest = d.lines.some(function (l) { return left(l) > 0; }), got = d.lines.some(function (l) { return l.received > 0; });
+      var st = !d.posted ? ['new', 'Не проведён'] : !rest ? ['shipped', 'Принят'] : got ? ['partial', 'Принят частично'] : ['work', 'Ждём товар'];
+      return '<div class="card" style="margin-bottom:8px"><div class="row"><b class="sp">Заказ поставщику ' + esc(d.name) + ' · ' + esc(d.supplier) + '</b><span class="pill p-' + st[0] + '">' + st[1] + '</span></div>' +
+        '<div class="xs" style="margin-top:6px">' + d.lines.map(function (l) { return esc(l.name) + ' — ' + qtyFmt(l.qty) + (l.price != null ? ' × ' + money(l.price) : '') + (l.received > 0 && left(l) > 0 ? ' (принято ' + qtyFmt(l.received) + ')' : ''); }).join('<br>') + '</div>' +
+        (d.posted && rest ? '<div class="btns" style="margin-top:8px"><button class="btn sm pri" data-buy="receive" data-po="' + esc(d.id) + '">Принять товар</button></div>' : '') + '</div>';
+    }).join('');
+    if (x.canOrder) {
+      var n = x.lines.filter(function (l) { return l.buy > 0; }).length;
+      if (!x.ready) h += '<p class="xs">Загружаю историю закупок из МойСклад, это займёт несколько минут. После этого можно будет заказывать.</p><button class="btn sm" data-buy="reload">Обновить</button>';
+      else h += '<div class="btns" style="margin-top:6px"><button class="btn sm' + (n ? ' pri' : '') + '" data-buy="order">Заказать у поставщиков' + (n ? ' (' + n + ')' : '') + '</button></div>' + (n ? '' : '<p class="xs">Всё нужное уже заказано или есть на складе.</p>');
+    }
+    return h;
+  }
+  function drawBuy() { var b = $('buyBox'); if (b && S.req) b.innerHTML = buyHtml(S.req); }
+  function loadBuy(r, force) {
+    var k = r.id + ':' + r.status;
+    if (!force && BY.key === k && Date.now() - BY.at < 60000) return;
+    if (BY.key !== k) BY.data = null;
+    BY.key = k; BY.at = Date.now(); BY.err = null;
+    return api('GET', '/requests/' + r.id + '/purchases', undefined, 60000).then(function (x) { if (BY.key === k) { BY.data = x; drawBuy(); } }, function (e) { if (BY.key === k) { BY.data = null; BY.err = e; drawBuy(); } });
+  }
+  /** После создания или отказа перечитываем МойСклад: на экране всегда то, что там есть на самом деле. */
+  function afterBuy() { reloadReq().catch(fail); return loadBuy(S.req, true); }
+
+  /** Ошибка: окно с введённым оставляем. Если в МойСклад что-то успело измениться, сервер откажет («purchases_changed»), тогда закрываем и показываем свежее. */
+  function buyFail(retry) { return function (e) { fail(e); if (e.code === 'purchases_changed') { afterBuy(); return; } retry(); return false; }; }
+
+  function orderDialog() {
+    var r = S.req, x = BY.data, nn = nonce(), busy = false;
+    var name = {}; x.suppliers.forEach(function (s) { name[s.id] = s.name; });
+    var usual = {}; x.lines.forEach(function (l) { if (l.options[0]) usual[l.options[0].id] = (usual[l.options[0].id] || 0) + 1; });
+    var def = Object.keys(usual).sort(function (a, b) { return usual[b] - usual[a]; })[0] || (x.suppliers[0] || {}).id;
+    var bg = modal('Заказать у поставщиков',
+      '<p class="xs" style="margin:0 0 8px">Поставщик и цена подставлены из прошлых приёмок, проверьте их. В МойСклад создастся по одному заказу на каждого поставщика, без НДС.</p>' +
+      '<div class="card by-list">' + x.lines.map(function (l, i) {
+        var own = l.options.map(function (o) { return o.id; }), sup = own[0] || def;
+        var opts = own.concat(x.suppliers.map(function (s) { return s.id; }).filter(function (id) { return own.indexOf(id) < 0; }));
+        var info = ['нужно ' + qtyFmt(l.qty) + ' ' + esc(l.unit || '')];
+        if (l.stock > 0) info.push('на складе ' + qtyFmt(l.stock));
+        if (l.ordered > 0) info.push('уже заказано ' + qtyFmt(l.ordered));
+        if (!own.length && !(l.ordered > 0)) info.push('<b>раньше не покупали, проверьте поставщика</b>');
+        return '<div class="by-it" data-i="' + i + '"><label class="cl-it"><input type="checkbox"' + (l.buy > 0 ? ' checked' : '') + '><span class="sp">' + esc(l.name) + '<span class="xs" style="display:block">' + info.join(' · ') + '</span></span></label>' +
+          '<div class="by-f"><label>Сколько<input class="inp" data-f="qty" type="number" min="0" step="any" value="' + (l.buy || '') + '"></label>' +
+          '<label class="w">Поставщик<select class="inp" data-f="sup">' + opts.map(function (id) { return '<option value="' + esc(id) + '"' + (id === sup ? ' selected' : '') + '>' + esc(name[id] || 'Поставщик') + '</option>'; }).join('') + '</select></label>' +
+          '<label>Цена закупки<input class="inp" data-f="price" type="number" min="0" step="0.01" value="' + (l.options[0] ? l.options[0].price : '') + '"></label></div><div class="xs by-w"></div></div>';
+      }).join('') + '</div><label class="cl-it" style="margin-top:8px"><input type="checkbox" id="byIn"><span class="sp">Товар уже у нас: сразу оформить приёмку<span class="xs" style="display:block">остатки на складе в МойСклад увеличатся</span></span></label><p class="s" id="bySum" style="margin:8px 0 0"></p>',
+      'Создать в МойСклад', function () {
+        if (busy) return false;
+        var g = read();
+        if (g.bad) { toast(g.bad, true); return false; }
+        busy = true;
+        return api('POST', '/requests/' + r.id + '/purchases', { nonce: nn, seen: x.docs.map(function (d) { return d.id; }), receive: bg.querySelector('#byIn').checked, orders: g.orders }, 120000).then(function (a) {
+          if (a.failed) toast('Создано не всё. МойСклад ответил: ' + a.failed + '. Проверьте список закупок', true);
+          else toast('В МойСклад: ' + plural(a.created.length, 'заказ поставщику', 'заказа поставщикам', 'заказов поставщикам'));
+          afterBuy();
+        }, buyFail(function () { busy = false; }));
+      });
+    bg.querySelector('.modal').classList.add('by-modal');
+    function read() {
+      var by = {}, orders = [], sum = 0, bad = '';
+      bg.querySelectorAll('.by-it').forEach(function (el) {
+        var l = x.lines[el.getAttribute('data-i')], on = el.querySelector('input[type=checkbox]').checked;
+        var f = function (n) { return el.querySelector('[data-f="' + n + '"]').value; };
+        var q = Number(f('qty')), p = Number(f('price')), warn = '';
+        el.classList.toggle('off', !on);
+        if (on) {
+          if (!(q > 0)) bad = bad || 'Укажите количество: ' + l.name;
+          else if (!(p > 0)) bad = bad || 'Укажите цену закупки: ' + l.name;
+          else {
+            var s = f('sup');
+            if (!by[s]) orders.push(by[s] = { supplierId: s, lines: [] });
+            by[s].lines.push({ productId: l.productId, qty: q, price: p }); sum += q * p;
+          }
+          if (l.salePrice && p > l.salePrice) warn = 'Дороже цены для заказчика (' + money(l.salePrice) + ')';
+          else if (l.ordered > 0 && q > l.buy) warn = 'По этой заявке товар уже заказывали';
+        }
+        el.querySelector('.by-w').textContent = warn;
+      });
+      if (!orders.length) bad = bad || 'Отметьте товары, которые заказываем';
+      return { orders: orders, sum: sum, bad: bad };
+    }
+    function sum() {
+      var g = read();
+      bg.querySelector('#bySum').textContent = g.orders.length ? plural(g.orders.length, 'заказ', 'заказа', 'заказов') + ' на ' + money(Math.round(g.sum * 100) / 100) + ': ' + g.orders.map(function (o) { return (name[o.supplierId] || '') + ' — ' + o.lines.length + ' поз.'; }).join(', ') : '';
+    }
+    bg.addEventListener('input', sum);
+    bg.addEventListener('change', function (e) {
+      if (e.target.getAttribute('data-f') === 'sup') {
+        var el = e.target.closest('.by-it'), o = x.lines[el.getAttribute('data-i')].options.filter(function (y) { return y.id === e.target.value; })[0];
+        el.querySelector('[data-f="price"]').value = o ? o.price : ''; // чужую цену новому поставщику не оставляем
+      }
+      sum();
+    });
+    sum();
+  }
+  function receiveDialog(id) {
+    var r = S.req, d = BY.data.docs.filter(function (y) { return y.id === id; })[0], nn = nonce(), busy = false;
+    var ls = d.lines.filter(function (l) { return left(l) > 0; });
+    var bg = modal('Принять товар: ' + d.supplier,
+      '<p class="xs" style="margin:0 0 8px">Укажите, сколько приехало на самом деле. Остаток можно принять позже. Товар появится в остатках МойСклад.</p><div class="card by-list">' + ls.map(function (l, i) {
+        return '<label class="cl-it"><span class="sp">' + esc(l.name) + '<span class="xs" style="display:block">ждём ' + qtyFmt(left(l)) + '</span></span><input class="inp" type="number" min="0" step="any" max="' + left(l) + '" data-r="' + i + '" value="' + left(l) + '"></label>';
+      }).join('') + '</div>', 'Оформить приёмку', function () {
+        if (busy) return false;
+        var over = false, lines = [];
+        bg.querySelectorAll('[data-r]').forEach(function (el) { var l = ls[el.getAttribute('data-r')], q = Number(el.value); if (q > left(l)) over = true; if (q > 0) lines.push({ productId: l.productId, qty: q, received: l.received }); });
+        if (over) { toast(ERR.too_much, true); return false; }
+        if (!lines.length) { toast('Укажите, сколько приехало', true); return false; }
+        busy = true;
+        return api('POST', '/requests/' + r.id + '/purchases/' + encodeURIComponent(id) + '/receive', { nonce: nn, lines: lines }, 60000).then(function (a) { toast('Приёмка ' + a.supply + ' оформлена'); afterBuy(); }, buyFail(function () { busy = false; }));
+      });
+    bg.querySelector('.modal').classList.add('by-modal');
+  }
+  document.addEventListener('click', function (ev) {
+    var t = ev.target.closest && ev.target.closest('[data-buy]');
+    if (!t) return;
+    var a = t.getAttribute('data-buy');
+    if (a === 'reload') { BY.key = null; loadBuy(S.req, true); drawBuy(); }
+    if (a === 'order') orderDialog();
+    if (a === 'receive') receiveDialog(t.getAttribute('data-po'));
+  });
+  function loadBuySettings() {
+    api('GET', '/settings/purchases').then(function (s) {
+      var b = $('buySet'); if (!b) return;
+      b.innerHTML = '<h2>Закупка в заявке</h2><div class="card"><p class="s" style="margin-top:0">Заказы поставщикам и приёмки прямо из заявки. Приложение создаёт настоящие документы в МойСклад, приёмка увеличивает остатки. Заказчик этого раздела не видит.</p>' +
+        (s.available ? '<select class="inp" id="buyMode">' + BY_MODES.map(function (m) { return '<option value="' + m[0] + '"' + (m[0] === s.mode ? ' selected' : '') + '>' + m[1] + '</option>'; }).join('') + '</select>' +
+          (s.mode === 'off' ? '' : '<p class="xs">' + (s.syncedAt ? 'История закупок обновлена ' + when(s.syncedAt) : 'История закупок загружается, это займёт несколько минут') + '</p>')
+          : '<p class="xs">Недоступно: запись в МойСклад выключена.</p>') + '</div>';
+    }).catch(function () {}); // в демо раздела нет
+  }
+  document.addEventListener('change', function (ev) {
+    if (ev.target.id !== 'buyMode') return;
+    api('PATCH', '/settings/purchases', { mode: ev.target.value }).then(function (s) { S.me.purchases = s.mode !== 'off'; BY.key = null; toast(s.mode === 'off' ? 'Закупка выключена' : s.mode === 'admin' ? 'Закупку видите только вы' : 'Закупку видят менеджеры и склад'); loadBuySettings(); }).catch(function (e) { fail(e); loadBuySettings(); });
+  });
+
+  return { buyHtml: buyHtml, loadBuy: loadBuy, loadBuySettings: loadBuySettings, route: route, nav: nav, claimsHtml: claimsHtml, afterRender: afterRender, formsHtml: formsHtml, loadForms: loadForms };
 })();
