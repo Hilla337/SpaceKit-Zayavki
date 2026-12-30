@@ -110,7 +110,8 @@ export function buildApp(deps: Deps): FastifyInstance {
   }
 
   // Инструкция с картинками: /guide/ — для заказчика, /guide/staff.html — для сотрудников.
-  app.get('/guide', async (_req, reply) => reply.redirect('/guide/'));
+  // Шлюз Яндекса срезает «/» в конце адреса, поэтому ведём на сам файл, иначе переадресация ходит по кругу.
+  app.get('/guide', async (_req, reply) => reply.redirect('/guide/index.html'));
   app.get<{ Params: { '*': string } }>('/guide/*', async (req, reply) => {
     const file = req.params['*'] || 'index.html';
     const type = { html: 'text/html; charset=utf-8', css: 'text/css; charset=utf-8', js: 'text/javascript; charset=utf-8', webp: 'image/webp', png: 'image/png' }[file.split('.').pop() ?? ''];

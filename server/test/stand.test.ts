@@ -63,6 +63,8 @@ test('список «менеджер;клиент» вставкой текст
 
 test('инструкция открывается без входа, посторонние файлы через неё не отдаются', async () => {
   const get = (url: string) => app.inject({ method: 'GET', url });
+  // Без «/» в конце (так приходит через шлюз) ведём на файл, а не на «/guide/» — иначе круг.
+  assert.equal((await get('/guide')).headers.location, '/guide/index.html');
   assert.match((await get('/guide/')).body, /Инструкция для заказчика/);
   assert.match((await get('/guide/staff.html')).body, /staff\.js/);
   assert.equal((await get('/guide/img/login.webp')).headers['content-type'], 'image/webp');

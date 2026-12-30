@@ -3764,7 +3764,7 @@ var CRM = (function () {
   }
   // ---------- памятка по должностям ----------
   // Все инструкции — в вики (web/guide), у каждой должности своя первая статья.
-  function guideUrl() { var r = S.me.role; return '/guide/' + (r === 'customer' ? '' : 'staff.html#' + ({ manager: 'm-list', picker: 'ship', logist: 'trips', driver: 'driver', admin: 'first' }[r] || 'start')); }
+  function guideUrl() { var r = S.me.role; return '/guide/' + (r === 'customer' ? 'index.html' : 'staff.html#' + ({ manager: 'm-list', picker: 'ship', logist: 'trips', driver: 'driver', admin: 'first' }[r] || 'start')); }
 
   function route(h) {
     var r = S.me.role;
