@@ -17,7 +17,7 @@
 ```bash
 cd server
 npm install
-npm test            # 138 тестов на PostgreSQL в памяти (PGlite)
+npm test            # 144 теста на PostgreSQL в памяти (PGlite)
 npm run typecheck
 ```
 

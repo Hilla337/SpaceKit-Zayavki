@@ -23,7 +23,7 @@ var ERR = {
   too_many_attempts: 'Слишком много попыток. Запросите новый код', blocked: 'Доступ закрыт', send_failed: 'Не удалось отправить код',
   forbidden: 'Нет прав на это действие', not_found: 'Не найдено', unauthorized: 'Войдите заново', comment_required: 'Нужен комментарий',
   invalid_transition: 'Сейчас это действие недоступно', unpriced_items: 'Не у всех позиций есть товар и цена', not_in_work: 'Заявка не в работе',
-  not_matched: 'Сначала выберите товар', sku_not_found: 'Товар не найден', use_shipments: 'Отгрузка делается отдельной кнопкой', nothing_to_ship: 'Нечего отгружать',
+  no_items: 'В заявке нет товаров', not_matched: 'Сначала выберите товар', sku_not_found: 'Товар не найден', use_shipments: 'Отгрузка делается отдельной кнопкой', nothing_to_ship: 'Нечего отгружать',
   bad_items: 'Часть позиций уже отгружена', object_incomplete: 'Заполните обязательные поля объекта', bad_lift: 'Выберите лифт', object_required: 'Укажите объект',
   object_not_found: 'Объект не найден', already_assigned: 'Клиента уже взял другой менеджер', no_counterparty: 'У компании не выбран контрагент в МойСклад',
   item_not_in_catalog: 'Есть позиции без товара из МойСклад', moysklad_failed: 'МойСклад ответил ошибкой', moysklad_disabled: 'МойСклад не подключён',
@@ -105,7 +105,7 @@ function changePass() {
   var bg = document.createElement('div'); bg.className = 'modal-bg';
   bg.innerHTML = '<div class="modal"><h1 style="font-size:19px;margin:0 0 10px">Сменить пароль</h1>' +
     '<div class="f"><label>Текущий пароль</label><input id="cpOld" type="password" autocomplete="current-password"></div>' +
-    '<div class="f"><label>Новый пароль <span class="xs">не короче 6 символов</span></label><input id="cpNew" type="password" autocomplete="new-password"></div>' +
+    '<div class="f"><label>Новый пароль</label><input id="cpNew" type="password" autocomplete="new-password"></div>' +
     '<div class="f"><label>Новый пароль ещё раз</label><input id="cpNew2" type="password" autocomplete="new-password"></div>' +
     '<div class="btns" style="justify-content:flex-end"><button class="btn" id="cpNo">Отмена</button><button class="btn pri" id="cpYes">Сохранить</button></div></div>';
   document.body.appendChild(bg); $('cpOld').focus();
@@ -127,7 +127,7 @@ function resetCode(userId, name) {
       var text = 'Код для входа в приложение SpaceKit: ' + x.code + '. Откройте «Забыли пароль?», введите логин ' + x.login + ', код и новый пароль. Код действует сутки';
       var bg = document.createElement('div'); bg.className = 'modal-bg';
       bg.innerHTML = '<div class="modal"><h1 style="font-size:19px;margin:0 0 6px">Код для ' + esc(x.name) + '</h1><div class="code" style="margin:10px 0;font-weight:700">' + esc(code) + '</div>' +
-        '<p class="s">Отправьте человеку этот текст в WhatsApp или продиктуйте по телефону. Код действует сутки, сработает один раз</p><textarea class="inp" id="rcText" rows="3" readonly>' + esc(text) + '</textarea>' +
+        '<textarea class="inp" id="rcText" rows="3" readonly>' + esc(text) + '</textarea>' +
         '<div class="btns" style="justify-content:flex-end"><button class="btn" id="rcCopy">Скопировать текст</button><button class="btn pri" id="rcOk">Готово</button></div></div>';
       document.body.appendChild(bg);
       bg.addEventListener('click', function (e) {
@@ -142,14 +142,14 @@ function resetCode(userId, name) {
 }
 // Логин и пароль сотрудника: задаёт админ (водителю — логист) и сам передаёт человеку.
 function credFields(login) {
-  return '<div class="f"><label>Логин <span class="xs">буквы и цифры, без пробелов</span></label><input id="crLogin" autocomplete="off" autocapitalize="none" spellcheck="false" value="' + esc(login || '') + '"></div>' +
-    '<div class="f"><label>Пароль <span class="xs">не короче 6 символов, видите его только сейчас</span></label><input id="crPass" autocomplete="off" autocapitalize="none" spellcheck="false" value="' + newPass() + '"></div>';
+  return '<div class="f"><label>Логин</label><input id="crLogin" autocomplete="off" autocapitalize="none" spellcheck="false" value="' + esc(login || '') + '"></div>' +
+    '<div class="f"><label>Пароль</label><input id="crPass" autocomplete="off" autocapitalize="none" spellcheck="false" value="' + newPass() + '"></div>';
 }
 function newPass() { var a = 'abcdefghjkmnpqrstuvwxyz23456789', o = '', r = crypto.getRandomValues(new Uint32Array(8)); for (var i = 0; i < 8; i++) o += a[r[i] % a.length]; return o; }
 // Готовый текст с доступом: скопировать и отправить человеку.
 function credDone(name, login, pass) {
   var text = 'Доступ в приложение SpaceKit\n' + location.origin + '\nЛогин: ' + login + '\nПароль: ' + pass;
-  var bg = modal('Доступ для ' + name, '<p class="s" style="margin:0 0 8px">Отправьте человеку этот текст. Пароль он сменит сам в настройках</p><textarea class="inp" rows="4" readonly>' + esc(text) + '</textarea><div class="btns"><button class="btn sm" data-copy="1">Скопировать текст</button></div>', null);
+  var bg = modal('Доступ для ' + name, '<textarea class="inp" rows="4" readonly>' + esc(text) + '</textarea><div class="btns"><button class="btn sm" data-copy="1">Скопировать текст</button></div>', null);
   bg.querySelector('[data-copy]').addEventListener('click', function () {
     var t = bg.querySelector('textarea');
     (navigator.clipboard ? navigator.clipboard.writeText(text) : Promise.reject()).then(function () { toast('Скопировано'); }).catch(function () { t.focus(); t.select(); toast('Выделил текст, скопируйте его'); });
@@ -158,7 +158,7 @@ function credDone(name, login, pass) {
 function staffAdd() {
   modal('Новый сотрудник', '<div class="f"><label>Должность</label><select id="saRole"><option value="manager">Менеджер</option><option value="admin">Админ</option><option value="picker">Кладовщик</option><option value="logist">Логист</option><option value="driver">Водитель</option></select></div>' +
     '<div class="f"><label>Имя и фамилия</label><input id="saName" autocomplete="off"></div>' + credFields() +
-    '<div class="f"><label>Телефон <span class="xs">для связи, водителю обязательно</span></label><input id="saPhone" type="tel" placeholder="+7 999 123-45-67"></div>', 'Добавить', function () {
+    '<div class="f"><label>Телефон</label><input id="saPhone" type="tel" placeholder="+7 999 123-45-67"></div>', 'Добавить', function () {
     var b = { role: $('saRole').value, name: $('saName').value.trim(), login: $('crLogin').value.trim(), password: $('crPass').value };
     if ($('saPhone').value.trim()) b.phone = $('saPhone').value.trim();
     if (!b.name || !b.login) { toast('Заполните имя и логин', true); return false; }
@@ -167,7 +167,7 @@ function staffAdd() {
   });
 }
 function staffCred(u) {
-  modal('Логин и пароль: ' + u.name, '<p class="s" style="margin:0 0 10px">Прежний пароль перестанет действовать, на своих устройствах человек войдёт заново</p>' + credFields(u.login), 'Сохранить', function () {
+  modal('Логин и пароль: ' + u.name, credFields(u.login), 'Сохранить', function () {
     var b = { login: $('crLogin').value.trim(), password: $('crPass').value };
     if (!b.login) { toast('Укажите логин', true); return false; }
     return api('PATCH', '/staff/' + u.id, b).then(function () { viewCompanies(); credDone(u.name, b.login.toLowerCase(), b.password); }, function (e) { fail(e); return false; });
@@ -179,7 +179,6 @@ function hintsLoad() {
   var mgrs = S.managers || [];
   var bg = document.createElement('div'); bg.className = 'modal-bg';
   bg.innerHTML = '<div class="modal" style="max-width:520px"><h1 style="font-size:19px;margin:0 0 6px">Клиенты менеджера</h1>' +
-    '<p class="s" style="margin:0 0 12px">Клиенты с точно таким названием сразу попадут к выбранному менеджеру. Остальных он получит, когда клиент зарегистрируется под этим названием</p>' +
     '<div class="f"><label>Менеджер</label><select id="hlMgr">' + mgrs.map(function (m) { return '<option value="' + esc(m.name) + '">' + esc(m.name) + '</option>'; }).join('') + '</select></div>' +
     '<div class="f"><label>Клиенты, по одному в строке</label><textarea id="hlText" class="inp" rows="8" placeholder="Например:&#10;Профит рум&#10;Гамота&#10;Кильганов"></textarea></div>' +
     '<div class="btns" style="justify-content:flex-end"><button class="btn" id="hlNo">Отмена</button><button class="btn pri" id="hlYes">Сохранить</button></div></div>';
@@ -382,7 +381,7 @@ function viewLogin(step, info) {
   renderTop();
   clearTimeout(pendT);
   step = step || 'login'; info = info || {};
-  var loginField = '<div class="f"><label>Логин' + (step === 'register' ? ' <span class="xs">придумайте: буквы и цифры, без пробелов</span>' : '') + '</label><input id="login" autocomplete="username" autocapitalize="none" spellcheck="false" value="' + esc(info.login || (S.login && S.login.login) || '') + '"></div>';
+  var loginField = '<div class="f"><label>Логин</label><input id="login" autocomplete="username" autocapitalize="none" spellcheck="false" value="' + esc(info.login || (S.login && S.login.login) || '') + '"></div>';
   var h = '<div class="wrap"><img class="login-logo" src="/logo.png" alt="spacekit, комплектация пространств"><div class="card">';
   if (step === 'login') {
     h += '<h1 style="margin-top:0">Вход</h1>' + loginField +
@@ -390,16 +389,16 @@ function viewLogin(step, info) {
       '<button class="btn pri full" data-act="doLogin">Войти</button>' +
       '<div class="btns" style="justify-content:space-between"><button class="btn sm" data-act="toRegister">Регистрация</button><button class="btn sm" data-act="toReset">Забыли пароль?</button></div>';
     // Демо-страница: вход за любую роль одной кнопкой.
-    if (window.SK_DEMO) h += '<div class="note" style="margin:14px 0 0"><b>Демо:</b> Войдите за любую должность, данные тестовые и живут только в этом браузере.<div class="btns" style="margin-top:10px">' + window.SK_DEMO.roles.map(function (r) { return '<button class="btn sm" data-act="demoLogin" data-login="' + r[1] + '">' + esc(r[0]) + '</button>'; }).join('') + '</div></div>';
+    if (window.SK_DEMO) h += '<div class="note" style="margin:14px 0 0"><b>Демо, данные тестовые</b><div class="btns" style="margin-top:10px">' + window.SK_DEMO.roles.map(function (r) { return '<button class="btn sm" data-act="demoLogin" data-login="' + r[1] + '">' + esc(r[0]) + '</button>'; }).join('') + '</div></div>';
   } else if (step === 'register') {
-    h += '<h1 style="margin-top:0">Регистрация</h1><div class="note">Придумайте логин и пароль. Дальше выберете своего менеджера, и после его ответа можно будет заказывать</div>' + loginField +
-      '<div class="f"><label>Пароль <i>*</i> <span class="xs">не короче 6 символов</span></label><input id="pass" type="password" autocomplete="new-password"></div>' +
-      '<div class="f"><label>Пароль ещё раз <i>*</i></label><input id="pass2" type="password" autocomplete="new-password"></div>' +
+    h += '<h1 style="margin-top:0">Регистрация</h1>' + loginField +
+      '<div class="f"><label>Пароль</label><input id="pass" type="password" autocomplete="new-password"></div>' +
+      '<div class="f"><label>Пароль ещё раз</label><input id="pass2" type="password" autocomplete="new-password"></div>' +
       '<button class="btn pri full" data-act="doRegister">Зарегистрироваться</button><div class="btns"><button class="btn sm" data-act="toLogin">' + ic('back') + 'У меня уже есть пароль</button></div>';
   } else {
-    h += '<h1 style="margin-top:0">Новый пароль</h1><div class="note">Попросите своего менеджера прислать код сброса (менеджерам код выдаёт администратор). Код из 6 цифр действует сутки</div>' + loginField +
+    h += '<h1 style="margin-top:0">Новый пароль</h1>' + loginField +
       '<div class="f"><label>Код от менеджера</label><input id="rcode" class="code" inputmode="numeric" maxlength="6" autocomplete="one-time-code" placeholder="······"></div>' +
-      '<div class="f"><label>Новый пароль <span class="xs">не короче 6 символов</span></label><input id="pass" type="password" autocomplete="new-password"></div>' +
+      '<div class="f"><label>Новый пароль</label><input id="pass" type="password" autocomplete="new-password"></div>' +
       '<div class="f"><label>Новый пароль ещё раз</label><input id="pass2" type="password" autocomplete="new-password"></div>' +
       '<button class="btn pri full" data-act="doReset">Сохранить и войти</button><div class="btns"><button class="btn sm" data-act="toLogin">' + ic('back') + 'Ко входу</button></div>';
   }
@@ -431,8 +430,7 @@ function viewPending() {
   clearTimeout(pendT);
   var a = S.me.application || { state: 'none' };
   if (a.state === 'sent' && !S.joinEdit) {
-    $('app').innerHTML = '<div class="wrap"><h1>Заявка на ведение отправлена</h1><div class="card"><table class="lt still"><tbody><tr><td class="s">Компания</td><td><b>' + esc(a.company) + '</b></td></tr><tr><td class="s">Менеджер</td><td><b>' + esc(a.managerName || 'ответит первый свободный') + '</b></td></tr><tr><td class="s">Телефон</td><td>' + esc(a.phone || '') + '</td></tr></tbody></table>' +
-      '<p style="margin:14px 0 0">Как только менеджер примет заявку, здесь откроются каталог и заказы. Страница обновится сама</p>' +
+    $('app').innerHTML = '<div class="wrap"><h1>Ждём ответа менеджера</h1><div class="card"><table class="lt still"><tbody><tr><td class="s">Компания</td><td><b>' + esc(a.company) + '</b></td></tr><tr><td class="s">Менеджер</td><td><b>' + esc(a.managerName || 'ответит первый свободный') + '</b></td></tr><tr><td class="s">Телефон</td><td>' + esc(a.phone || '') + '</td></tr></tbody></table>' +
       '<div class="btns"><button class="btn" data-act="joinEdit">Изменить заявку</button><button class="btn" data-act="logout">Выйти</button></div></div></div>';
     pendT = setTimeout(pendingPoll, 8000);
     return;
@@ -443,7 +441,7 @@ function viewPending() {
       '<div class="card"><h2 style="margin-top:0">Кто будет вас вести</h2><div class="mgrs" role="radiogroup" aria-label="Менеджер">' + l.map(function (m) { return mgrOpt(m.id, m.name, pick); }).join('') + mgrOpt(0, 'Не знаю, кто мой менеджер', pick) + '</div>' +
       '<h2>О вас</h2><div class="f"><label>Имя и фамилия <i>*</i></label><input id="jName" autocomplete="name" value="' + esc(a.name || '') + '"></div>' +
       '<div class="f"><label>Компания <i>*</i></label><input id="jCompany" autocomplete="organization" value="' + esc(a.company || '') + '"></div>' +
-      '<div class="f"><label>Телефон <i>*</i> <span class="xs">менеджер позвонит, если будут вопросы</span></label><input id="jPhone" type="tel" inputmode="tel" autocomplete="tel" placeholder="+7 999 123-45-67" value="' + esc(a.phone || '') + '"></div>' +
+      '<div class="f"><label>Телефон <i>*</i></label><input id="jPhone" type="tel" inputmode="tel" autocomplete="tel" placeholder="+7 999 123-45-67" value="' + esc(a.phone || '') + '"></div>' +
       '<div class="f"><label>Ваша должность <i>*</i></label><select id="jPos">' + Object.keys(POSITIONS).map(function (k) { return '<option value="' + k + '"' + (k === a.position ? ' selected' : '') + '>' + POSITIONS[k] + '</option>'; }).join('') + '</select></div>' +
       '<button class="btn pri full" data-act="joinSend">Отправить заявку</button><div class="btns">' + (a.state === 'sent' ? '<button class="btn sm" data-act="joinBack">' + ic('back') + 'Не менять</button>' : '') + '<button class="btn sm" data-act="logout">Выйти</button></div></div></div>';
   }).catch(fail);
@@ -467,7 +465,7 @@ function joinSend() {
   api('POST', '/me/application', b).then(function (a) { S.me.application = a; S.me.name = b.name; S.joinEdit = false; renderTop(); viewPending(); window.scrollTo(0, 0); }).catch(fail);
 }
 function changeLogin() {
-  modal('Логин для входа', '<div class="f"><label>Логин <span class="xs">буквы и цифры, без пробелов</span></label><input id="myLogin" autocomplete="username" autocapitalize="none" spellcheck="false" value="' + esc(S.me.login || '') + '"></div>', 'Сохранить', function () {
+  modal('Логин для входа', '<div class="f"><label>Логин</label><input id="myLogin" autocomplete="username" autocapitalize="none" spellcheck="false" value="' + esc(S.me.login || '') + '"></div>', 'Сохранить', function () {
     return api('POST', '/me/login', { login: $('myLogin').value }).then(function (x) { S.me.login = x.login; toast('Логин сохранён: ' + x.login); viewSettings(); }, function (e) { fail(e); return false; });
   });
 }
@@ -475,8 +473,8 @@ function changeLogin() {
 function fillPushBox() { var b = $('pushBox'); if (b) pushState().then(function (st) { var b2 = $('pushBox'); if (b2) b2.innerHTML = pushBlock(st); }); }
 function viewSettings() {
   $('app').innerHTML = '<div class="wrap"><h1>Настройки</h1><div class="card"><div class="b">' + esc(S.me.name) + '</div><div class="s">' + esc(ROLE[S.me.role]) + '</div><div class="s" style="margin-top:6px">Логин: <b>' + esc(S.me.login || 'не задан, вход по телефону ' + (S.me.phone || '')) + '</b></div><div id="pushBox"></div>' +
-    (S.me.role === 'customer' && S.me.smsAvailable ? '<label class="chk' + (S.me.smsEnabled ? ' on' : '') + '" data-act="toggleSms" style="margin-top:12px"><div class="box">' + (S.me.smsEnabled ? ic('check') : '') + '</div><div>SMS о заявках<div class="xs">Подтверждение, отгрузка, отмена. Уведомления в приложении остаются всегда</div></div></label>' : '') +
-    '<div class="btns"><button class="btn" data-go="#/help">Как пользоваться</button><button class="btn" data-act="changePass">' + ic('key') + 'Сменить пароль</button><button class="btn" data-act="changeLogin">' + (S.me.login ? 'Сменить логин' : 'Задать логин') + '</button><button class="btn bad" data-act="logout">' + ic('logout') + 'Выйти</button></div></div><div id="buySet"></div></div>';
+    (S.me.role === 'customer' && S.me.smsAvailable ? '<label class="chk' + (S.me.smsEnabled ? ' on' : '') + '" data-act="toggleSms" style="margin-top:12px"><div class="box">' + (S.me.smsEnabled ? ic('check') : '') + '</div><div>SMS о заявках</div></label>' : '') +
+    '<div class="btns">' + (window.SK_DEMO ? '' : '<a class="btn" href="' + CRM.guideUrl() + '" target="_blank" rel="noopener">Инструкция</a>') + '<button class="btn" data-act="changePass">' + ic('key') + 'Сменить пароль</button><button class="btn" data-act="changeLogin">' + (S.me.login ? 'Сменить логин' : 'Задать логин') + '</button><button class="btn bad" data-act="logout">' + ic('logout') + 'Выйти</button></div></div><div id="buySet"></div></div>';
   fillPushBox();
   if (window.CRM && S.me.role === 'admin') CRM.loadBuySettings();
 }
@@ -527,7 +525,7 @@ function fillList() {
   var cols = LIST_COLS.filter(function (c) { return c[0] === 'managerName' ? !simple && role === 'admin' : c[0] === 'total' ? sums : true; });
   var h = groups.length > 1 ? '<div class="tabs">' + groups.map(function (x) { var c = rows.filter(function (r) { return !x[2] || x[2].indexOf(r.status) >= 0; }).length; return '<button data-act="listTab" data-tab="' + x[0] + '" class="' + (!q && x[0] === g[0] ? 'on' : '') + '">' + x[1] + ' <span class="xs">' + c + '</span></button>'; }).join('') + '</div>' : '';
   if (q) h += '<div class="s" style="margin:0 0 8px">Найдено по всем заявкам: ' + list.length + '</div>';
-  if (!list.length) h += '<div class="empty">' + (q ? 'Ничего не нашлось' : role === 'customer' ? 'Заявок пока нет. Нажмите «Новая заявка»' : 'Здесь пусто') + '</div>';
+  if (!list.length) h += '<div class="empty">' + (q ? 'Ничего не нашлось' : role === 'customer' ? 'Заявок пока нет' : 'Здесь пусто') + '</div>';
   else h += '<div class="card lt-card"><table class="lt"><thead><tr>' + cols.map(function (c) {
     var on = srt && srt.k === c[0];
     return '<th class="' + (c[2] ? 'num ' : '') + 'c-' + c[0] + '"><button data-act="listSort" data-k="' + c[0] + '" title="Сортировать"' + (on ? ' class="on"' : '') + '>' + (c[0] === 'name' && role === 'customer' ? 'Объект' : c[1]) + (on ? (srt.d > 0 ? ' ↑' : ' ↓') : '') + '</button></th>';
@@ -557,18 +555,27 @@ function pushNudge() {
   pushSub().then(function (sub) {
     var w = document.querySelector('#app .wrap'); if (sub || !w || $('pushNudge')) return;
     var d = document.createElement('div'); d.id = 'pushNudge'; d.className = 'note row'; d.style.flexWrap = 'wrap';
-    d.innerHTML = ic('bell') + '<span class="sp">' + (S.me.role === 'customer' ? 'Включите уведомления, чтобы сразу узнавать об ответе менеджера и отгрузке' : 'Включите уведомления, чтобы сразу узнавать о новых заявках и сообщениях') + '</span><button class="btn sm pri" data-act="pushOn">Включить</button><button class="btn sm" data-act="pushLater">Не сейчас</button>';
+    d.innerHTML = ic('bell') + '<span class="sp">' + 'Уведомления на этом устройстве' + '</span><button class="btn sm pri" data-act="pushOn">Включить</button><button class="btn sm" data-act="pushLater">Не сейчас</button>';
     w.insertBefore(d, w.children[1] || null);
   }).catch(function () {});
 }
 
 // ---------- новая заявка (заказчик) ----------
 // В списках выбора нет «не выбрано»: сразу стоит первое допустимое значение.
-var OBJ_SELECT = { lift: LIFT, parking: ['есть', 'нет'], pass: ['нужен', 'не нужен'] };
+var OBJ_SELECT = { lift: LIFT, parking: ['есть', 'нет'], pass: ['не нужен', 'нужен'] };
 // Желаемая доставка по умолчанию — завтра (с субботы и воскресенья — понедельник).
 function nextWorkDay() { var d = new Date(Date.now() + 3 * 3600000 + 86400000); while (d.getUTCDay() === 0 || d.getUTCDay() === 6) d = new Date(d.getTime() + 86400000); return d.toISOString().slice(0, 10); }
 function dmShort(d) { return d ? d.slice(8, 10) + '.' + d.slice(5, 7) : ''; }
-function newDraft() { return { objectId: null, obj: { lift: LIFT[0], parking: OBJ_SELECT.parking[0], pass: OBJ_SELECT.pass[0] }, items: [], wantDate: nextWorkDay(), wantWindow: WINDOWS[0] }; }
+function newDraft() { return { objectId: null, obj: { lift: LIFT[0], parking: OBJ_SELECT.parking[0], pass: OBJ_SELECT.pass[0] }, items: [], files: [], links: [], passName: '', passPlate: '', wantDate: nextWorkDay(), wantWindow: WINDOWS[0] }; }
+// Нужен пропуск — раскрываем ФИО и номер авто (и для нового объекта, и для выбранного из прошлых).
+function passNeeded(d) {
+  if (d.objectId === null) return d.obj.pass === 'нужен';
+  var o = (S.objects || []).filter(function (x) { return x.id === d.objectId; })[0]; return !!o && o.pass === 'нужен';
+}
+function passFields(d) {
+  return passNeeded(d) ? '<div class="grid unfold"><div class="f"><label>ФИО для пропуска</label><input data-pass="passName" autocomplete="off" value="' + esc(d.passName || '') + '"></div>' +
+    '<div class="f"><label>Номер авто</label><input data-pass="passPlate" autocomplete="off" autocapitalize="characters" placeholder="А123ВС 77" value="' + esc(d.passPlate || '') + '"></div></div>' : '';
+}
 function wantFields(date, win, attr) {
   return '<div class="f"><label>Дата</label><input type="date" ' + attr + '="date" min="' + new Date(Date.now() + 3 * 3600000).toISOString().slice(0, 10) + '" value="' + esc(date || '') + '"></div>' +
     '<div class="f"><label>Время</label><select ' + attr + '="window">' + WINDOWS.map(function (w) { return '<option' + (win === w ? ' selected' : '') + '>' + w + '</option>'; }).join('') + '</select></div>';
@@ -580,18 +587,22 @@ function viewNew() {
 function renderNew() {
   var d = S.draft, objs = S.objects || [];
   var h = '<div class="wrap mid"><h1>Новая заявка</h1><div class="two new2"><div>';
-  h += '<h2>Товары</h2><div class="card paste"><div class="pick"><div class="row"><input class="inp sp" id="custCat" placeholder="Каталог, список, смета, фото или ссылка" autocomplete="off" enterkeyhint="search">' +
-    '<button class="cb" data-act="pickSheet" title="Загрузить смету (.xls), фото списка или PDF" aria-label="Загрузить смету, фото или PDF">' + ic('clip') + '</button></div><div id="ddCust"></div></div></div>';
-  if (d.items.length) {
-    h += '<div style="margin-top:8px">' + d.items.map(function (it, i) {
-      return '<div class="pos di"><b class="nm">' + esc(it.name) + '</b>' +
-        '<button class="btn sm bad" data-act="delItem" data-i="' + i + '" title="Убрать" aria-label="Убрать">' + ic('x') + '</button>' +
-        '<div class="row dq"><input class="inp" style="width:110px" type="number" min="0" step="any" data-item="' + i + '" data-k="qty" value="' + esc(it.qty) + '">' +
-        '<select class="inp" style="width:90px" data-item="' + i + '" data-k="unit">' + UNITS.map(function (u) { return '<option' + (it.unit === u ? ' selected' : '') + '>' + u + '</option>'; }).join('') + '</select>' +
-        (it.skuId ? '<span class="tag ok">из каталога</span>' : '') +
-        (it.store ? '<span class="tag acc">' + esc(it.store) + (it.code ? ' · ' + esc(it.code) : '') + '</span>' : '') + '</div></div>';
-    }).join('') + '</div>';
-  }
+  h += '<h2>Товары</h2><div class="card paste"><div class="pick"><div class="row"><input class="inp sp" id="custCat" placeholder="Товар, список, смета, фото или ссылка" autocomplete="off" enterkeyhint="search">' +
+    '<button class="cb" data-act="pickSheet" title="Смета, фото, файл" aria-label="Загрузить смету, фото или файл">' + ic('clip') + '</button></div><div id="ddCust"></div></div></div>';
+  // Расшифрованное и то, что уйдёт на согласование в переписку, — двумя списками.
+  var row = function (x) {
+    var it = x[0], i = x[1];
+    return '<div class="pos di' + (it.found === false ? ' bad' : '') + '"><b class="nm">' + esc(it.name) + '</b>' +
+      '<button class="btn sm bad x" data-act="delItem" data-i="' + i + '" title="Убрать" aria-label="Убрать">' + ic('x') + '</button>' +
+      '<div class="row dq"><input class="inp" style="width:110px" type="number" min="0" step="any" aria-label="Количество" data-item="' + i + '" data-k="qty" value="' + esc(it.qty) + '">' +
+      '<select class="inp" style="width:90px" aria-label="Единица" data-item="' + i + '" data-k="unit">' + UNITS.map(function (u) { return '<option' + (it.unit === u ? ' selected' : '') + '>' + u + '</option>'; }).join('') + '</select></div></div>';
+  };
+  var all = d.items.map(function (it, i) { return [it, i]; }), ok = all.filter(function (x) { return x[0].found !== false; }), ask1 = all.filter(function (x) { return x[0].found === false; });
+  if (ok.length) h += '<h3 class="grp">В заявке <span>' + ok.length + '</span></h3><div>' + ok.map(row).join('') + '</div>';
+  if (ask1.length) h += '<h3 class="grp">Уточним в переписке <span>' + ask1.length + '</span></h3><div>' + ask1.map(row).join('') + '</div>';
+  if (d.files.length || d.links.length) h += '<h3 class="grp">Приложено</h3><div class="att-l">' +
+    d.files.map(function (f, i) { return '<div class="row">' + ic('file') + '<span class="sp">' + esc(f.name || 'Фото') + '</span><button class="btn sm bad x" data-act="delFile" data-i="' + i + '" aria-label="Убрать">' + ic('x') + '</button></div>'; }).join('') +
+    d.links.map(function (l, i) { return '<div class="row">' + ic('external') + '<span class="sp ell">' + esc(l) + '</span><button class="btn sm bad x" data-act="delLink" data-i="' + i + '" aria-label="Убрать">' + ic('x') + '</button></div>'; }).join('') + '</div>';
   h += '</div><div><h2>Объект</h2>';
   if (objs.length) {
     h += '<div class="card" style="margin-bottom:8px">' + objs.map(function (o) {
@@ -601,12 +612,12 @@ function renderNew() {
   if (d.objectId === null) {
     h += '<div class="card"><div class="grid">' + OBJ_F.map(function (f) {
       var k = f[0], v = d.obj[k] || '', lab = '<label>' + f[1] + (f[2] ? ' <i>*</i>' : '') + '</label>';
-      if (OBJ_SELECT[k]) return '<div class="f">' + lab + '<select data-obj="' + k + '">' + OBJ_SELECT[k].map(function (l) { return '<option' + (v === l ? ' selected' : '') + '>' + l + '</option>'; }).join('') + '</select></div>';
+      if (OBJ_SELECT[k]) return '<div class="f">' + lab + '<select data-obj="' + k + '">' + OBJ_SELECT[k].map(function (l) { return '<option' + (v === l ? ' selected' : '') + '>' + l + '</option>'; }).join('') + '</select></div>' + (k === 'pass' ? '<div class="span2" id="passBox">' + passFields(d) + '</div>' : '');
       if (k === 'dominfo') return '<div class="f span2">' + lab + '<textarea rows="2" data-obj="dominfo">' + esc(v) + '</textarea></div>';
       return '<div class="f">' + lab + '<input data-obj="' + k + '" value="' + esc(v) + '"></div>';
     }).join('') + '</div></div>';
-  }
-  h += '<h2>Когда привезти</h2><div class="card"><div class="grid">' + wantFields(d.wantDate, d.wantWindow, 'data-want') + '</div><div class="xs" style="margin-top:6px">Это пожелание: точное время доставки согласует логист</div></div>';
+  } else if (passNeeded(d)) h += '<div class="card"><div id="passBox">' + passFields(d) + '</div></div>';
+  h += '<h2>Когда привезти</h2><div class="card"><div class="grid">' + wantFields(d.wantDate, d.wantWindow, 'data-want') + '</div></div>';
   h += '<div class="btns"><button class="btn pri full" data-act="submitNew">Отправить заявку</button></div></div></div></div>';
   $('app').innerHTML = h;
 }
@@ -641,7 +652,7 @@ function unitFrom(u) {
   u = u.toLowerCase();
   if (/^пар/.test(u)) return 'пар'; if (/^упак|^уп/.test(u)) return 'уп'; if (/^компл/.test(u)) return 'компл';
   if (/^(кв\.?\s*м|м2|м²)/.test(u)) return 'м²'; if (/^(п\.?\s*м|пог)/.test(u)) return 'м'; if (/^м$/.test(u)) return 'м';
-  if (/^меш/.test(u)) return 'меш'; if (/^кг/.test(u)) return 'кг'; if (/^(л|литр)/.test(u)) return 'л'; if (/^рул/.test(u)) return 'рул'; if (/^лист/.test(u)) return 'лист';
+  if (/^меш/.test(u)) return 'меш'; if (/^кг/.test(u)) return 'кг'; if (/^лист/.test(u)) return 'лист'; if (/^л/.test(u)) return 'л'; if (/^рул/.test(u)) return 'рул';
   return 'шт';
 }
 function parseLine(l) {
@@ -688,26 +699,37 @@ function cleanOcr(t) {
 }
 // Вставили в поле поиска несколько строк: это смета. Скопированные из Excel ячейки разбираем как таблицу,
 // обычный текст — по строкам (название, количество, единица, ссылка на товар Петровича).
-function importPastedText(text, from) {
-  var bytes = new TextEncoder().encode(text);
-  window.SKSheet.readTable(bytes).then(function (rows) {
-    var cols = window.SKSheet.findColumns(rows), items, cartLink = false;
-    if (cols) items = window.SKSheet.tableRows(rows, cols).map(function (r) { return sheetItem(r, cols.petrovich); });
-    else {
-      var parsed = text.split(/\n+/).map(parseLine).filter(Boolean);
-      cartLink = parsed.some(function (x) { return x.cart; });
-      items = parsed.map(function (x) { var y = Object.assign({}, x); delete y.cart; if (x.cart) y.note = 'Ссылка на корзину или смету Петровича: ' + x.url; return y; });
-    }
-    if (!items.length) return toast('Не нашёл товаров в тексте', true);
-    addDraftItems(items, (from || 'Добавлено позиций: ') + items.length + '. Проверьте количество');
-    if (cartLink) ask('Корзину или смету по ссылке прочитать нельзя', { text: 'Сайт Петровича не разрешает приложениям открывать корзины и сметы. Сохраните смету, скачайте её («Сметы» → смета → «Скачать») и загрузите файл скрепкой в поле поиска. Ссылку мы сохранили: менеджер сможет открыть её', ok: 'Понятно', cancel: 'Закрыть' });
-  }).catch(function () { toast('Не получилось разобрать текст', true); });
+// Корзина, смета или документ по ссылке: программа их не открывает, ссылка уходит менеджеру в переписку.
+var DOC_LINK = /(docs|drive)\.google\.|disk\.yandex|yadi\.sk|cloud\.mail\.ru|dropbox\.com|1drv\.ms|onedrive|t\.me\//i;
+function textItems(text) {
+  return window.SKSheet.readTable(new TextEncoder().encode(text)).then(function (rows) {
+    var cols = window.SKSheet.findColumns(rows);
+    if (cols) return window.SKSheet.tableRows(rows, cols).map(function (r) { return sheetItem(r, cols.petrovich); });
+    return text.split(/\n+/).map(parseLine).filter(Boolean);
+  });
 }
-function addDraftItems(items, msg) {
-  S.draft.items = S.draft.items.concat(items);
-  renderNew();
-  var box = document.querySelector('.pos'); if (box) box.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
-  toast(msg);
+function importPastedText(text) {
+  return textItems(text).then(function (l) {
+    if (!l.length) return toast('Не нашёл товаров в тексте', true);
+    return importItems(l);
+  }).catch(fail);
+}
+// Расшифровка: что из списка есть в каталоге, а что пойдёт на согласование в переписку.
+function importItems(l) {
+  var items = [], links = 0;
+  l.forEach(function (x) {
+    if (x.cart || (x.url && DOC_LINK.test(x.url))) { if (S.draft.links.indexOf(x.url) < 0) S.draft.links.push(x.url); links++; return; }
+    var y = Object.assign({}, x); delete y.cart; y.name = y.name.slice(0, 300); items.push(y);
+  });
+  var room = Math.max(0, 200 - S.draft.items.length), cut = items.length > room; items = items.slice(0, room);
+  if (!items.length) { renderNew(); toast(cut ? 'В одной заявке до 200 позиций' : 'Ссылку откроет менеджер', cut); return Promise.resolve(0); }
+  return api('POST', '/catalog/recognize', { items: items.map(function (i) { var o = { name: i.name }; if (i.store && i.code) { o.store = i.store; o.code = i.code; } return o; }) }).then(function (r) {
+    if (!S.draft) return 0;
+    var n = 0; items.forEach(function (it, i) { it.found = r.found[i]; if (it.found) n++; });
+    S.draft.items = S.draft.items.concat(items); renderNew();
+    toast('Расшифровано: ' + n + (n < items.length ? ', уточнить: ' + (items.length - n) : '') + (cut ? '. Лишнее сверх 200 позиций не вошло' : ''));
+    return items.length;
+  });
 }
 
 // Файл сметы Петровича (.xls из «Сметы» → «Скачать») или своя таблица (.xlsx, .csv) → позиции заявки.
@@ -728,11 +750,34 @@ function sheetItem(r, petrovich) {
   return it;
 }
 var OCR_RX = /\.(jpe?g|png|webp|heic|heif|bmp|tiff?|pdf)$/i;
-function importFile(file) {
-  if (!file || !S.draft) return;
-  if (SHEET_RX.test(file.name)) return importSheet(file);
-  if (/^image\//.test(file.type) || file.type === 'application/pdf' || OCR_RX.test(file.name || '')) return importOcr(file);
-  toast('Подойдёт смета Excel (.xls, .xlsx, .csv), фото списка или PDF', true);
+// Любой файл: читаем, что можем, а сам файл прикладываем к заявке — менеджер сверит.
+function importFiles(list) {
+  if (!S.draft) return;
+  var files = Array.prototype.slice.call(list).slice(0, 10), draft = S.draft;
+  return files.reduce(function (p, f) {
+    return p.then(function () {
+      if (f.size > MAX_FILE) return toast('Файл больше 25 МБ: ' + f.name, true);
+      if (draft.files.some(function (x) { return x.name === f.name && x.size === f.size; })) return;
+      if (draft.files.length >= 10) return toast('Не больше 10 файлов', true);
+      draft.files.push(f); if (S.draft === draft && $('custCat')) renderNew();
+      return readList(f).then(function (l) { if (!l.length) throw new Error('empty'); if (S.draft === draft) return importItems(l); })
+        .catch(function () { toast('Список из файла разберёт менеджер'); });
+    });
+  }, Promise.resolve());
+}
+function readList(f) {
+  var n = f.name || '';
+  if (SHEET_RX.test(n)) return f.arrayBuffer().then(function (ab) { return window.SKSheet.readTable(ab); }).then(rowsToItems);
+  if (/\.docx$/i.test(n)) return f.arrayBuffer().then(function (ab) { return window.SKSheet.readDocx(new Uint8Array(ab)); }).then(rowsToItems);
+  if (/\.txt$/i.test(n) || f.type === 'text/plain') return f.arrayBuffer().then(function (ab) { return textItems(window.SKSheet.decode(new Uint8Array(ab))); });
+  if (/^image\//.test(f.type) || f.type === 'application/pdf' || OCR_RX.test(n)) return ocrItems(f);
+  return Promise.resolve([]);
+}
+// Таблица с заголовками — по колонкам, без них — построчно, как обычный список.
+function rowsToItems(rows) {
+  var cols = window.SKSheet.findColumns(rows);
+  if (cols) return window.SKSheet.tableRows(rows, cols).map(function (r) { return sheetItem(r, cols.petrovich); });
+  return rows.map(function (r) { return parseLine(r.filter(function (c) { return c !== ''; }).join(' ')); }).filter(Boolean);
 }
 // Фото уменьшаем в браузере (до 2000 точек по большей стороне): быстрее грузится и лучше распознаётся.
 function shrinkImage(file) {
@@ -749,36 +794,19 @@ function shrinkImage(file) {
     img.src = url;
   });
 }
-function importOcr(file) {
+function ocrItems(file) {
   var pdf = file.type === 'application/pdf' || /\.pdf$/i.test(file.name || '');
-  if (pdf && file.size > 2400000) return toast('PDF больше 2,4 МБ. Отправьте нужные страницы фото или снимком экрана', true);
-  toast('Распознаю ' + (pdf ? 'PDF' : 'фото') + '…');
-  (pdf ? Promise.resolve(file) : shrinkImage(file)).then(function (blob) {
+  if (pdf && file.size > 2400000) return Promise.resolve([]);
+  toast('Расшифровываю ' + (pdf ? 'PDF' : 'фото') + '…');
+  return (pdf ? Promise.resolve(file) : shrinkImage(file)).then(function (blob) {
     var h = { 'Content-Type': pdf ? 'application/pdf' : 'image/jpeg' }; if (S.token) h.Authorization = 'Bearer ' + S.token;
     return net('/ocr', { method: 'POST', headers: h, body: blob }, 90000);
   }).then(function (r) {
-    return r.json().catch(function () { return {}; }).then(function (j) {
-      if (!r.ok) throw new Error(j.error === 'ocr_unavailable' ? (window.SK_DEMO ? 'В демо распознавание фото недоступно: оно работает на сервере' : 'Распознавание пока не включено на сервере') : 'Не получилось распознать. Сфотографируйте ровнее и при хорошем свете');
-      var text = cleanOcr(j.text || '');
-      if (!text) throw new Error('На ' + (pdf ? 'файле' : 'фото') + ' не нашёл текста. Рукописный список лучше отправить менеджеру в переписку после заявки');
-      importPastedText(text, 'Распознано позиций: ');
-    });
-  }).catch(fail);
+    if (!r.ok) return [];
+    return r.json().then(function (j) { var t = cleanOcr(j.text || ''); return t ? textItems(t) : []; });
+  });
 }
-function importSheet(file) {
-  if (!file || !S.draft) return;
-  if (!SHEET_RX.test(file.name)) return toast('Нужен файл Excel (.xls, .xlsx) или .csv', true);
-  if (file.size > 5 * 1024 * 1024) return toast('Файл больше 5 МБ, это не похоже на смету', true);
-  file.arrayBuffer().then(function (ab) { return window.SKSheet.readTable(ab); }).then(function (rows) {
-    var cols = window.SKSheet.findColumns(rows);
-    // Таблица без заголовков — разбираем её строки как обычный список.
-    var items = cols ? window.SKSheet.tableRows(rows, cols).map(function (r) { return sheetItem(r, cols.petrovich); })
-      : rows.map(function (r) { return parseLine(r.filter(function (c) { return c !== ''; }).join(' ')); }).filter(Boolean).map(function (x) { delete x.cart; return x; });
-    if (!items.length) return toast('В файле не нашёл товаров с количеством', true);
-    addDraftItems(items, (cols && cols.petrovich ? 'Смета Петровича: ' : 'Из файла: ') + items.length + ' поз. Проверьте количество');
-  }).catch(function () { toast('Не получилось прочитать файл. Скачайте смету у Петровича заново', true); });
-}
-(function () { var f = document.createElement('input'); f.type = 'file'; f.id = 'sheetIn'; f.accept = '.xls,.xlsx,.csv,application/vnd.ms-excel,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,text/csv,image/*,.pdf,application/pdf'; f.hidden = true; document.body.appendChild(f); })();
+(function () { var f = document.createElement('input'); f.type = 'file'; f.id = 'sheetIn'; f.multiple = true; f.accept = '.xls,.xlsx,.csv,.docx,.doc,.txt,application/vnd.ms-excel,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,text/csv,image/*,.pdf,application/pdf'; f.hidden = true; document.body.appendChild(f); })();
 
 function submitNew() {
   var d = S.draft;
@@ -791,8 +819,12 @@ function submitNew() {
     if (i.note) x.note = String(i.note).slice(0, 500);
     return x;
   });
-  if (!items.length) { toast('Добавьте товары: найдите их в каталоге или загрузите смету', true); var cc = $('custCat'); if (cc) cc.focus(); return; }
+  if (!items.length && !d.files.length && !d.links.length) { toast('Добавьте товары', true); var cc = $('custCat'); if (cc) cc.focus(); return; }
+  if (d.sending) return;
   var body = { items: items };
+  if (d.files.length) body.hasFiles = true;
+  if (d.links.length) body.comment = d.links.join('\n').slice(0, 4000);
+  if (passNeeded(d)) { if (d.passName.trim()) body.passName = d.passName.trim().slice(0, 200); if (d.passPlate.trim()) body.passPlate = d.passPlate.trim().slice(0, 40); }
   if (d.wantDate) { body.wantDate = d.wantDate; body.wantWindow = d.wantWindow || WINDOWS[0]; }
   if (d.objectId) body.objectId = d.objectId;
   else {
@@ -800,7 +832,15 @@ function submitNew() {
     OBJ_F.forEach(function (f) { var v = (d.obj[f[0]] || '').trim(); if (v) o[f[0]] = v; });
     body.object = o;
   }
-  api('POST', '/requests', body).then(function (r) { S.draft = null; toast('Заявка №' + r.id + ' отправлена менеджеру'); go('#/r/' + r.id); }).catch(fail);
+  d.sending = true;
+  return api('POST', '/requests', body).then(function (r) {
+    S.draft = null;
+    // Файлы — в переписку заявки, по одному.
+    return d.files.reduce(function (p, f) {
+      return p.then(function () { return upload(r.id, f); }).then(function (a) { return api('POST', '/requests/' + r.id + '/messages', { attachmentId: a.id }); });
+    }, Promise.resolve()).then(function () { toast('Заявка №' + r.id + ' отправлена'); }, function () { toast('Заявка №' + r.id + ' отправлена, но файл не загрузился. Добавьте его в переписке', true); })
+      .then(function () { go('#/r/' + r.id); });
+  }).catch(function (e) { d.sending = false; fail(e); });
 }
 
 // ---------- карточка заявки ----------
@@ -817,16 +857,16 @@ function renderRequest() {
     '<h1>Заявка №' + r.id + ' ' + pill(r.status) + '</h1></div>' +
     '<div class="s" style="margin:4px 0 14px">' + esc(r.companyName) + ' · создана ' + when(r.createdAt) + (r.vatInvoice ? ' · <span class="tag">счёт с НДС</span>' : '') + (r.msOrder ? ' · заказ МойСклад <b>' + esc(r.msOrder) + '</b>' : '') + '</div>';
 
-  if (role === 'manager' && r.managerId === null) h += '<div class="note warn">Клиента пока никто не ведёт. Возьмите его, чтобы работать с заявкой. <button class="btn sm" data-act="claim" data-id="' + r.companyId + '">Взять клиента</button></div>';
+  if (role === 'manager' && r.managerId === null) h += '<div class="note warn">Клиента никто не ведёт <button class="btn sm" data-act="claim" data-id="' + r.companyId + '">Взять клиента</button></div>';
   if (r.changeComment && r.status === 'new') h += '<div class="note warn">Заказчик просит изменить: ' + esc(r.changeComment) + '</div>';
-  if (role === 'customer' && r.status === 'confirm') h += '<div class="note">Проверьте товары и цены и подтвердите заявку, после этого её начнут собирать</div>';
 
   // позиции
   var editing = own && r.status === 'work';
   var shipping = (own || role === 'picker') && (r.status === 'assembly' || r.status === 'partial');
   h += '<h2>Товары</h2>';
   if (editing) {
-    h += r.items.map(function (it) { return itemEditor(it); }).join('');
+    h += r.items.map(function (it) { return itemEditor(it); }).join('') +
+      '<div class="pos"><div class="pick"><input class="inp" data-cat="new" placeholder="Добавить товар…" autocomplete="off"><div id="ddnew"></div></div></div>';
   } else if (shipping) {
     h += r.items.map(function (it) {
       var on = !!S.sel[it.id];
@@ -838,7 +878,7 @@ function renderRequest() {
       r.items.map(function (it) {
         return '<tr><td>' + esc(it.skuName || it.name) + (it.skuName && it.skuName !== it.name ? '<div class="xs">в заявке: ' + esc(it.name) + '</div>' : '') + (it.url ? ' <a class="ext" href="' + esc(it.url) + '" target="_blank" rel="noopener" title="Открыть товар">' + ic('external') + '</a>' : '') + (staff && it.matchState === 'none' ? ' <span class="tag warn">не подобран</span>' : '') + (it.shipped ? ' <span class="tag ok">отгружено</span>' : '') + (it.note ? '<div class="xs">' + esc(it.note) + '</div>' : '') + '</td>' +
           '<td class="num">' + qtyFmt(it.qty) + ' ' + esc(it.unit || '') + '</td>' + (prices ? '<td class="num">' + money(it.price) + '</td><td class="num">' + money(it.total) + '</td>' : '') + '</tr>';
-      }).join('') + '</table>' + (r.total !== undefined ? '<div class="tot"><span>Итого</span><span>' + money(r.total) + '</span></div>' : '<div class="xs" style="margin-top:8px">Цены появятся, когда менеджер отправит заявку на подтверждение</div>') + '</div>';
+      }).join('') + '</table>' + (r.total !== undefined ? '<div class="tot"><span>Итого</span><span>' + money(r.total) + '</span></div>' : '') + '</div>';
   }
 
   // действия
@@ -878,7 +918,7 @@ function renderRequest() {
       (wantEdit ? '<button class="btn sm" data-act="wantEdit">Изменить</button>' : '') + '</div>' +
       (S.wantOpen ? '<div class="grid" style="margin-top:8px">' + wantFields(r.wantDate || nextWorkDay(), r.wantWindow || WINDOWS[0], 'data-want-r') + '</div><div class="btns"><button class="btn pri sm" data-act="wantSave">Сохранить</button>' + (r.wantDate ? '<button class="btn sm" data-act="wantClear">Убрать дату</button>' : '') + '</div>' : '') + '</div>';
   }
-  if (r.object) h += '<h2>Объект</h2><div class="card">' + OBJ_F.filter(function (f) { return r.object[f[0]]; }).map(function (f) { return '<div class="row s"><span style="min-width:170px">' + f[1] + '</span><span class="sp" style="color:var(--ink)">' + esc(r.object[f[0]]) + '</span></div>'; }).join('') + '</div>';
+  if (r.object) h += '<h2>Объект</h2><div class="card">' + OBJ_F.concat([['passName', 'ФИО для пропуска'], ['passPlate', 'Номер авто']]).filter(function (f) { return r.object[f[0]]; }).map(function (f) { return '<div class="row s"><span style="min-width:170px">' + f[1] + '</span><span class="sp" style="color:var(--ink)">' + esc(r.object[f[0]]) + '</span></div>'; }).join('') + '</div>';
   if (r.history && r.history.length) h += '<h2>История</h2><div class="hist">' + r.history.map(function (x) { return '<div><b>' + when(x.at) + '</b><span>' + esc(x.text) + '</span></div>'; }).join('') + '</div>';
   h += '</div><div class="side">';
   if (role !== 'picker') h += '<h2>Переписка</h2><div class="card chatbox" id="chatbox"><div class="chat" id="chat"></div><div class="composer" id="composer"></div></div>';
@@ -897,27 +937,28 @@ function btn(kind, label, act, arg) { return '<button class="btn ' + kind + '" d
 
 // После сохранения цены или подбора карточка рисуется заново: возвращаем курсор туда, где работал менеджер.
 function keepField() {
-  var el = document.activeElement, k = el && ['data-cat', 'data-price'].filter(function (x) { return el.hasAttribute && el.hasAttribute(x); })[0];
+  var el = document.activeElement, k = el && ['data-cat', 'data-price', 'data-qty'].filter(function (x) { return el.hasAttribute && el.hasAttribute(x); })[0];
   if (!k) return function () {};
   var id = el.getAttribute(k), v = el.value, was = el.defaultValue;
   return function () {
     var n = document.querySelector('[' + k + '="' + id + '"]'); if (!n || n.disabled) return;
     if (v !== was) n.value = v;
     n.focus({ preventScroll: true });
-    if (k === 'data-price' && v === was) n.select();
+    if (k !== 'data-cat' && v === was) n.select();
   };
 }
 function itemEditor(it) {
   var ok = it.matchState !== 'none';
-  return '<div class="pos ie' + (ok && it.price ? '' : ' bad') + '"><div class="row"><div class="sp"><b>' + esc(it.name) + '</b> <span class="xs">' + qtyFmt(it.qty) + ' ' + esc(it.unit || '') + '</span>' +
+  return '<div class="pos ie' + (ok && it.price ? '' : ' bad') + '"><div class="row"><div class="sp"><b>' + esc(it.name) + '</b>' +
     (it.url ? ' <a class="ext" href="' + esc(it.url) + '" target="_blank" rel="noopener" title="Открыть товар">' + ic('external') + '</a>' : '') + (it.store ? ' <span class="tag acc">' + esc(it.store) + (it.storeCode ? ' · ' + esc(it.storeCode) : '') + '</span>' : '') + '</div></div>' +
-    '<div class="row ie-f"><div class="pick sp"><input class="inp" data-cat="' + it.id + '" placeholder="' + (ok ? 'Сменить товар из каталога…' : 'Найти товар в каталоге МойСклад…') + '" autocomplete="off"><div id="dd' + it.id + '"></div></div>' +
-    '<input class="inp" style="width:120px" type="number" min="0" step="0.01" data-price="' + it.id + '" placeholder="Цена" value="' + (it.price == null ? '' : it.price) + '"' + (ok ? '' : ' disabled') + '></div>' +
-    '<div class="ie-s">' + (it.note ? '<div class="xs">' + esc(it.note) + '</div>' : '') + '<div class="xs">' + (ok ? ic('check', 'sm') + ' ' + esc(it.skuName || 'подобран товар из каталога') + (it.price ? ' · сумма ' + money(it.total) : ' · поставьте цену') : 'не подобран') + '</div>' + matchHelp(it) + '</div></div>';
+    '<div class="row ie-f"><div class="pick sp"><input class="inp" data-cat="' + it.id + '" placeholder="' + (ok ? 'Сменить товар' : 'Найти товар') + '" autocomplete="off"><div id="dd' + it.id + '"></div></div>' +
+    '<label class="ie-q"><input class="inp" type="number" min="0" step="any" aria-label="Количество" data-qty="' + it.id + '" value="' + it.qty + '"><span>' + esc(it.unit || '') + '</span></label>' +
+    '<input class="inp" style="width:92px" type="number" min="0" step="0.01" aria-label="Цена" data-price="' + it.id + '" placeholder="Цена" value="' + (it.price == null ? '' : it.price) + '"' + (ok ? '' : ' disabled') + '><button class="btn sm bad x" data-act="dropItem" data-item="' + it.id + '" title="Убрать позицию" aria-label="Убрать позицию">' + ic('x') + '</button></div>' +
+    '<div class="ie-s">' + (it.note ? '<div class="xs">' + esc(it.note) + '</div>' : '') + '<div class="xs">' + (ok ? ic('check', 'sm') + ' ' + [it.skuName && it.skuName !== it.name ? esc(it.skuName) : '', it.price ? money(it.total) : 'нет цены'].filter(Boolean).join(' · ') : 'не подобран') + '</div>' + matchHelp(it) + '</div></div>';
 }
 // Подбор по названию: программа сама выбрала товар (проверить) или предлагает похожие.
 function matchHelp(it) {
-  if (it.autoMatch && it.skuId) return '<div class="row" style="margin-top:6px;gap:8px;align-items:center"><span class="tag warn">подобрано автоматически, проверьте</span>' +
+  if (it.autoMatch && it.skuId) return '<div class="row" style="margin-top:6px;gap:8px;align-items:center"><span class="tag warn">проверьте</span>' +
     '<button class="btn sm" data-act="pickSku" data-item="' + it.id + '" data-sku="' + it.skuId + '">Верно</button></div>';
   if (!it.suggest || !it.suggest.length) return '';
   return '<div class="sugg" style="margin-top:6px"><div class="xs">Похоже на:</div>' + it.suggest.map(function (c) {
@@ -942,15 +983,20 @@ function custCatalogSearch(input) {
       $('ddCust').setAttribute('data-q', q);
       $('ddCust').innerHTML = '<div class="dd">' + (l.length ? l.map(function (c) {
         return '<div data-act="custPick" data-sku="' + c.id + '">' + esc(c.name) + (c.inStock === true ? ' <span class="tag ok">в наличии</span>' : c.inStock === false ? ' <span class="tag">под заказ</span>' : '') + '</div>';
-      }).join('') + (l.length >= 100 ? '<div class="xs">Показаны первые 100. Допишите ещё слово или размер, чтобы сузить</div>' : '') : '<div class="xs">В каталоге не нашлось. Попробуйте другое слово или напишите менеджеру в переписке после отправки заявки</div>') + '</div>';
+      }).join('') + (l.length >= 100 ? '<div class="xs">Первые 100</div>' : '') : '<div data-act="custAsk">Не нашлось. Добавить «' + esc(q) + '» и уточнить в переписке</div>') + '</div>';
     }).catch(fail);
   }, 200);
+}
+// Нет в каталоге: добавляем строку как написано, менеджер уточнит в переписке.
+function custAsk() {
+  var q = $('custCat').value.trim(), it = parseLine(q); if (!it) return;
+  delete it.cart; importItems([it]);
 }
 function custPick(id) {
   var c = (S.custFound || []).filter(function (x) { return x.id === id; })[0]; if (!c) return;
   var same = S.draft.items.filter(function (it) { return it.skuId === id; })[0];
   if (same) same.qty = (Number(same.qty) || 0) + 1;
-  else S.draft.items.push({ name: c.name, qty: 1, unit: 'шт', skuId: id });
+  else S.draft.items.push({ name: c.name, qty: 1, unit: 'шт', skuId: id, found: true });
   S.custFound = [];
   renderNew();
   // Сразу к количеству: поиск очищен, курсор в поле количества выбранного товара.
@@ -969,7 +1015,7 @@ function catalogSearch(input) {
     api('GET', '/catalog?q=' + encodeURIComponent(q)).then(function (l) {
       var box = $('dd' + id), now = document.querySelector('[data-cat="' + id + '"]'); if (!box || !now || now.value.trim() !== q) return;
       box.setAttribute('data-q', q);
-      box.innerHTML = l.length ? '<div class="dd">' + l.map(function (c) { return '<div data-act="pickSku" data-item="' + id + '" data-sku="' + c.id + '">' + esc(c.name) + ' <span class="xs">' + money(c.price) + (c.code ? ' · код ' + esc(c.code) : '') + (c.article ? ' · арт. ' + esc(c.article) : '') + '</span>' + stockTag(c.stock) + '</div>'; }).join('') + (l.length >= 100 ? '<div class="xs">Показаны первые 100. Допишите ещё слово или размер, чтобы сузить</div>' : '') + '</div>' : '<div class="dd"><div class="xs">Ничего не нашлось</div></div>';
+      box.innerHTML = l.length ? '<div class="dd">' + l.map(function (c) { return '<div data-act="pickSku" data-item="' + id + '" data-sku="' + c.id + '">' + esc(c.name) + ' <span class="xs">' + money(c.price) + (c.code ? ' · код ' + esc(c.code) : '') + (c.article ? ' · арт. ' + esc(c.article) : '') + '</span>' + stockTag(c.stock) + '</div>'; }).join('') + (l.length >= 100 ? '<div class="xs">Первые 100</div>' : '') + '</div>' : '<div class="dd"><div class="xs">Ничего не нашлось</div></div>';
     }).catch(fail);
   }, 250);
 }
@@ -1048,7 +1094,7 @@ function renderChat() {
     items.push({ k: msgKey(m), h: msgHtml(m, prev, false) });
     prev = m;
   });
-  if (!items.length) { box.innerHTML = '<div class="empty">Сообщений пока нет. ' + (S.me.role === 'customer' ? 'Напишите менеджеру, ответ придёт сюда' : 'Напишите заказчику, он увидит сообщение в своей заявке') + '</div>'; S.chatHtml = {}; return; }
+  if (!items.length) { box.innerHTML = '<div class="empty">Сообщений пока нет</div>'; S.chatHtml = {}; return; }
   var empty = box.querySelector('.empty'); if (empty) empty.remove();
   var old = {};
   Array.prototype.forEach.call(box.querySelectorAll('[data-k]'), function (el) { old[el.getAttribute('data-k')] = el; });
@@ -1369,7 +1415,7 @@ document.addEventListener('dblclick', function (ev) {
 document.addEventListener('paste', function (ev) {
   if (ev.target.id !== 'custCat' || !S.draft || !ev.clipboardData) return;
   var f = ev.clipboardData.files && ev.clipboardData.files[0], text = ev.clipboardData.getData('text') || '';
-  if (f) { ev.preventDefault(); return importFile(f); }
+  if (f) { ev.preventDefault(); return importFiles(ev.clipboardData.files); }
   // Несколько строк или ссылка на товар — разбираем как список.
   if (/\n/.test(text.trim()) || /^https?:\/\/\S+$/.test(text.trim())) { ev.preventDefault(); importPastedText(text); }
 });
@@ -1391,7 +1437,7 @@ document.addEventListener('keydown', function (ev) {
 });
 document.addEventListener('change', function (ev) {
   if (ev.target.id === 'fileIn') { sendFiles(ev.target.files); ev.target.value = ''; }
-  if (ev.target.id === 'sheetIn') { importFile(ev.target.files[0]); ev.target.value = ''; }
+  if (ev.target.id === 'sheetIn') { importFiles(ev.target.files); ev.target.value = ''; }
 });
 document.addEventListener('paste', function (ev) {
   if (!chatEnabled() || !ev.clipboardData || !ev.clipboardData.files.length) return;
@@ -1400,7 +1446,7 @@ document.addEventListener('paste', function (ev) {
 ['dragenter', 'dragover'].forEach(function (n) {
   document.addEventListener(n, function (ev) {
     var box = ev.target.closest && ev.target.closest('#chatbox, .card.paste'); if (!box) return;
-    ev.preventDefault(); if (!box.querySelector('.drop')) { var d = document.createElement('div'); d.className = 'drop'; d.textContent = box.id === 'chatbox' ? 'Отпустите, чтобы отправить' : 'Отпустите, чтобы загрузить смету'; box.style.position = 'relative'; box.appendChild(d); }
+    ev.preventDefault(); if (!box.querySelector('.drop')) { var d = document.createElement('div'); d.className = 'drop'; d.textContent = box.id === 'chatbox' ? 'Отпустите, чтобы отправить' : 'Отпустите, чтобы загрузить'; box.style.position = 'relative'; box.appendChild(d); }
   });
 });
 document.addEventListener('dragleave', function (ev) { document.querySelectorAll('#chatbox, .card.paste').forEach(function (box) { if (!ev.relatedTarget || !box.contains(ev.relatedTarget)) { var d = box.querySelector('.drop'); if (d) d.remove(); } }); });
@@ -1408,7 +1454,7 @@ document.addEventListener('drop', function (ev) {
   var box = ev.target.closest && ev.target.closest('#chatbox, .card.paste'); if (!box) return;
   ev.preventDefault(); var d = box.querySelector('.drop'); if (d) d.remove();
   if (!ev.dataTransfer || !ev.dataTransfer.files.length) return;
-  if (box.id === 'chatbox') sendFiles(ev.dataTransfer.files); else importFile(ev.dataTransfer.files[0]);
+  if (box.id === 'chatbox') sendFiles(ev.dataTransfer.files); else importFiles(ev.dataTransfer.files);
 });
 
 // ---------- клиенты (менеджер, админ) ----------
@@ -1537,6 +1583,9 @@ document.addEventListener('click', function (ev) {
     case 'pickObj': S.draft.objectId = el.value ? Number(el.value) : null; return renderNew();
     case 'pickSheet': return $('sheetIn').click();
     case 'custPick': return custPick(Number(el.getAttribute('data-sku')));
+    case 'delFile': S.draft.files.splice(Number(el.getAttribute('data-i')), 1); return renderNew();
+    case 'delLink': S.draft.links.splice(Number(el.getAttribute('data-i')), 1); return renderNew();
+    case 'custAsk': return custAsk();
     case 'delItem': S.draft.items.splice(Number(el.getAttribute('data-i')), 1); return renderNew();
     case 'submitNew': return submitNew();
     case 'status': return api('POST', '/requests/' + r.id + '/status', { to: arg }).then(function () { toast(arg === 'assembly' ? 'Заявка подтверждена и передана на сборку' : arg === 'confirm' ? 'Отправлено заказчику на подтверждение' : 'Готово'); return reloadReq(); }).catch(fail);
@@ -1559,7 +1608,9 @@ document.addEventListener('click', function (ev) {
     case 'cancel': return ask('Отменить заявку №' + r.id + '?', { text: 'Отменённую заявку вернуть нельзя', ok: 'Отменить заявку', cancel: 'Не отменять', danger: true }).then(function (yes) { if (yes) return api('POST', '/requests/' + r.id + '/status', { to: 'cancelled' }).then(function () { toast('Заявка отменена'); return reloadReq(); }).catch(fail); });
     case 'claim': return api('POST', '/companies/' + id + '/claim').then(function () { toast('Клиент теперь ваш'); return S.req && location.hash.indexOf('#/r/') === 0 ? reloadReq() : viewCompanies(); }).catch(fail);
     case 'approve': return api('POST', '/companies/' + id + '/approve').then(function () { toast('Компания подтверждена, заказчик получит уведомление'); viewCompanies(); }).catch(fail);
-    case 'pickSku': return api('PATCH', '/requests/' + r.id + '/items/' + el.getAttribute('data-item'), { skuId: Number(el.getAttribute('data-sku')) }).then(reloadReq).catch(fail);
+    case 'dropItem': return api('DELETE', '/requests/' + r.id + '/items/' + el.getAttribute('data-item')).then(reloadReq).catch(fail);
+    case 'pickSku': if (el.getAttribute('data-item') === 'new') { document.querySelector('[data-cat="new"]').value = ''; $('ddnew').innerHTML = ''; return api('POST', '/requests/' + r.id + '/items', { skuId: Number(el.getAttribute('data-sku')) }).then(function (x) { return reloadReq().then(function () { var n = document.querySelector('[data-qty="' + x.id + '"]'); if (n) { n.focus(); n.select(); } }); }).catch(fail); }
+      return api('PATCH', '/requests/' + r.id + '/items/' + el.getAttribute('data-item'), { skuId: Number(el.getAttribute('data-sku')) }).then(reloadReq).catch(fail);
     case 'selItem': S.sel[id] = !S.sel[id]; return renderRequest();
     case 'ship': {
       var ids = Object.keys(S.sel).filter(function (k) { return S.sel[k]; }).map(Number);
@@ -1580,9 +1631,15 @@ document.addEventListener('click', function (ev) {
 
 document.addEventListener('change', function (ev) {
   var el = ev.target;
+  if (el.hasAttribute('data-pass')) { S.draft[el.getAttribute('data-pass')] = el.value; return; }
+  if (el.getAttribute('data-obj') === 'pass') { S.draft.obj.pass = el.value; $('passBox').innerHTML = passFields(S.draft); return; }
   if (el.hasAttribute('data-obj')) { S.draft.obj[el.getAttribute('data-obj')] = el.value; return; }
   if (el.hasAttribute('data-want')) { S.draft[el.getAttribute('data-want') === 'date' ? 'wantDate' : 'wantWindow'] = el.value; return; }
   if (el.hasAttribute('data-item') && el.hasAttribute('data-k')) { var it = S.draft.items[Number(el.getAttribute('data-item'))]; it[el.getAttribute('data-k')] = el.value; return; }
+  if (el.hasAttribute('data-qty')) {
+    if (!(Number(el.value) > 0)) { el.value = el.defaultValue; return; }
+    return api('PATCH', '/requests/' + S.req.id + '/items/' + el.getAttribute('data-qty'), { qty: Number(el.value) }).then(reloadReq).catch(fail);
+  }
   if (el.hasAttribute('data-price')) {
     var v = el.value.trim(); if (v === '') return;
     return api('PATCH', '/requests/' + S.req.id + '/items/' + el.getAttribute('data-price'), { price: Number(v) }).then(reloadReq).catch(fail);
@@ -1607,6 +1664,7 @@ document.addEventListener('input', function (ev) {
   if (el.hasAttribute('data-cat')) return catalogSearch(el);
   if (el.id === 'custCat') return custCatalogSearch(el);
   if (el.hasAttribute('data-cp')) return cpSearch(el);
+  if (el.hasAttribute('data-pass')) { S.draft[el.getAttribute('data-pass')] = el.value; return; }
   if (el.hasAttribute('data-obj')) { S.draft.obj[el.getAttribute('data-obj')] = el.value; return; }
   if (el.hasAttribute('data-item') && el.hasAttribute('data-k')) { S.draft.items[Number(el.getAttribute('data-item'))][el.getAttribute('data-k')] = el.value; return; }
 });

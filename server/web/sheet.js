@@ -149,11 +149,26 @@
     });
   }
 
+  // ---------- .docx: строки таблиц и абзацы ----------
+  function readDocx(b) {
+    var z = unzipEntries(b);
+    return inflate(z['word/document.xml']).then(function (x) {
+      var rows = [], m, rx = /<w:tr[ >][\s\S]*?<\/w:tr>|<w:p[ >][\s\S]*?<\/w:p>/g;
+      var plain = function (p) { return xmlText(p.replace(/<w:tab\b[^>]*\/>/g, ' ').replace(/<w:br\b[^>]*\/>|<\/w:p>/g, '\n').replace(/<w:(?:instrText|delText)[\s\S]*?<\/w:(?:instrText|delText)>/g, '').replace(/<[^>]+>/g, '')).trim(); };
+      while ((m = rx.exec(x))) {
+        if (m[0].indexOf('<w:tr') === 0) rows.push((m[0].match(/<w:tc[ >][\s\S]*?<\/w:tc>/g) || []).map(function (c) { return plain(c).replace(/\s+/g, ' '); }));
+        else plain(m[0]).split('\n').forEach(function (l) { if (l.trim()) rows.push([l.trim()]); });
+      }
+      return rows;
+    });
+  }
+
   // ---------- .csv ----------
+  function decode(bytes) {
+    try { return new TextDecoder('utf-8', { fatal: true }).decode(bytes); } catch (e) { return new TextDecoder('windows-1251').decode(bytes); }
+  }
   function readCsv(bytes) {
-    var text;
-    try { text = new TextDecoder('utf-8', { fatal: true }).decode(bytes); } catch (e) { text = new TextDecoder('windows-1251').decode(bytes); }
-    text = text.replace(/^﻿/, '');
+    var text = decode(bytes).replace(/^﻿/, '');
     var first = text.split(/\r?\n/)[0] || '', delim = [';', '\t', ','].sort(function (a, b) { return first.split(b).length - first.split(a).length; })[0];
     var rows = [], row = [], cell = '', q = false;
     for (var i = 0; i < text.length; i++) {
@@ -217,6 +232,6 @@
     return out;
   }
 
-  var api = { readTable: readTable, findColumns: findColumns, tableRows: tableRows };
+  var api = { readTable: readTable, readDocx: readDocx, decode: decode, findColumns: findColumns, tableRows: tableRows };
   if (typeof module === 'object' && module.exports) module.exports = api; else root.SKSheet = api;
 })(typeof self !== 'undefined' ? self : this);

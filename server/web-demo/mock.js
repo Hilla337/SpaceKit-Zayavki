@@ -167,6 +167,12 @@ function matchIndex() {
     if (!mIx || mN !== D.catalog.length) { mN = D.catalog.length; mIx = new SKMatch.CatalogIndex(D.catalog.map(function (c) { return { id: c.id, name: c.name, code: c.code, price: c.price, stock: c.id % 4 === 0 ? 0 : (c.id * 7) % 40 + 2 }; })); }
     return mIx;
   }
+  function recognize(it) {
+    var sku = it.skuId ? byId(D.catalog, it.skuId) : it.store && it.code ? D.catalog.filter(function (x) { return x.store === it.store && x.code === it.code; })[0] : null;
+    if (sku) return { sku: sku, auto: false };
+    if (it.skuId || !matchIndex()) return null;
+    var sg = matchIndex().suggest(it.name); return SKMatch.confident(sg) ? { sku: byId(D.catalog, sg[0].skuId), auto: true } : null;
+  }
   // ---------- представление (как в API) ----------
   function presentItem(i, staff, prices) {
     var sku = i.skuId ? byId(D.catalog, i.skuId) : null;
@@ -195,7 +201,7 @@ function matchIndex() {
     var o = r.objectId ? byId(D.objects, r.objectId) : null;
     var out = {
       id: r.id, status: r.status, companyId: c.id, companyName: c.name, managerId: c.managerId, changeComment: r.change, wantDate: r.wantDate || null, wantWindow: r.wantWindow || null,
-      createdAt: r.createdAt, updatedAt: r.updatedAt, object: o, items: items.map(function (i) { return presentItem(i, staff, prices); }),
+      createdAt: r.createdAt, updatedAt: r.updatedAt, object: o ? Object.assign({}, o, { passName: r.passName, passPlate: r.passPlate }) : null, items: items.map(function (i) { return presentItem(i, staff, prices); }),
       shipments: D.ships.filter(function (s) { return s.requestId === r.id; }).map(function (s) { return { number: s.number, at: s.at, itemIds: s.itemIds }; }),
       history: D.hist.filter(function (h) { return h.requestId === r.id && (staff || !/НДС/.test(h.text)); }).map(function (h) { return { text: h.text, at: h.at }; }),
     };
@@ -378,6 +384,7 @@ function matchIndex() {
           itemsCount: D.items.filter(function (i) { return i.requestId === r.id; }).length, createdAt: r.createdAt, updatedAt: r.updatedAt };
       });
     }],
+    ['POST', /^\/catalog\/recognize$/, function (q, u) { if (u.role !== 'customer') throw E(403, 'forbidden'); return { found: q.body.items.map(function (it) { return !!recognize(it); }) }; }],
     ['POST', /^\/requests$/, function (q, u) {
       if (u.role !== 'customer' || u.status !== 'approved') throw E(403, 'forbidden');
       var b = q.body, objId = b.objectId || null;
@@ -389,13 +396,16 @@ function matchIndex() {
         objId = ++D.seq.object; D.objects.push(Object.assign({ id: objId, companyId: u.companyId }, o));
       }
       var c = company(u.companyId), r = { id: ++D.seq.request, companyId: u.companyId, createdBy: u.id, objectId: objId, status: 'new', createdAt: now(), updatedAt: now(), change: null, vat: c.vat, msOrder: null,
-        wantDate: b.wantDate || null, wantWindow: b.wantDate ? (b.wantWindow || 'в течение дня') : null };
-      D.requests.push(r);
+        wantDate: b.wantDate || null, wantWindow: b.wantDate ? (b.wantWindow || 'в течение дня') : null, passName: b.passName || null, passPlate: b.passPlate ? b.passPlate.toUpperCase() : null };
+      if (!b.items.length && !b.hasFiles && !b.comment) throw E(422, 'no_items');
+      D.requests.push(r); var unclear = [];
       b.items.forEach(function (it) {
-        var sku = it.skuId ? byId(D.catalog, it.skuId) : it.store && it.code ? D.catalog.filter(function (x) { return x.store === it.store && x.code === it.code; })[0] : null, auto = false;
-        if (!sku && !it.skuId && matchIndex()) { var sg = matchIndex().suggest(it.name); if (SKMatch.confident(sg)) { sku = byId(D.catalog, sg[0].skuId); auto = !!sku; } }
+        var m = recognize(it), sku = m && m.sku, auto = !!m && m.auto;
+        if (!sku) unclear.push(it.name + ' — ' + it.qty + ' ' + (it.unit || 'шт'));
         D.items.push({ auto: auto, id: ++D.seq.item, requestId: r.id, name: it.name, qty: it.qty, unit: it.unit || 'шт', url: it.url || null, store: it.store || null, code: it.code || null, note: it.note || null, skuId: sku ? sku.id : null, price: sku ? sku.price : null, shipped: false });
       });
+      var txt = [unclear.length ? 'Нужно уточнить:\n' + unclear.map(function (x, i) { return (i + 1) + '. ' + x; }).join('\n') : '', b.comment || ''].filter(Boolean).join('\n\n');
+      if (txt) D.messages.push({ id: ++D.seq.msg, requestId: r.id, authorId: u.id, text: txt, createdAt: now(), editedAt: null, deletedAt: null, replyTo: null, att: null });
       hist(r, u, 'создал(а) заявку'); notify(staffOf(r.companyId), r.id, 'Новая заявка №' + r.id);
       return { id: r.id };
     }],
@@ -471,6 +481,7 @@ function matchIndex() {
       return { ok: true, vatInvoice: r.vat };
     }],
     ['POST', /^\/requests\/(\d+)\/status$/, function (q, u, m) {
+      if (q.body.to === 'confirm' && !D.items.some(function (i) { return i.requestId === Number(m[1]); })) throw E(409, 'no_items');
       var r = byId(D.requests, Number(m[1])); if (!r || !canViewRequest(u, r)) throw E(404, 'not_found');
       var to = q.body.to, comment = (q.body.comment || '').trim();
       var t = TRANS.filter(function (x) { return x[0] === r.status && x[1] === to; })[0];
@@ -495,12 +506,26 @@ function matchIndex() {
       if (to === 'cancelled') notify(u.role === 'customer' ? staff : cust, r.id, 'Заявка №' + r.id + ' отменена');
       return { ok: true };
     }],
+    ['POST', /^\/requests\/(\d+)\/items$/, function (q, u, m) {
+      var r = byId(D.requests, Number(m[1])); if (!r || !canViewRequest(u, r)) throw E(404, 'not_found');
+      if (!owner(u, r)) throw E(403, 'forbidden'); if (r.status !== 'work') throw E(409, 'not_in_work');
+      var c = byId(D.catalog, q.body.skuId); if (!c) throw E(422, 'sku_not_found');
+      D.items.push({ auto: false, id: ++D.seq.item, requestId: r.id, name: c.name, qty: q.body.qty || 1, unit: 'шт', url: null, store: null, code: null, note: null, skuId: c.id, price: c.price, shipped: false });
+      hist(r, u, 'добавил(а) позицию «' + c.name + '»'); return { id: D.seq.item };
+    }],
+    ['DELETE', /^\/requests\/(\d+)\/items\/(\d+)$/, function (q, u, m) {
+      var r = byId(D.requests, Number(m[1])); if (!r || !canViewRequest(u, r)) throw E(404, 'not_found');
+      if (!owner(u, r)) throw E(403, 'forbidden'); if (r.status !== 'work') throw E(409, 'not_in_work');
+      var it = D.items.filter(function (i) { return i.id === Number(m[2]) && i.requestId === r.id; })[0]; if (!it) throw E(404, 'not_found');
+      D.items = D.items.filter(function (i) { return i !== it; }); hist(r, u, 'убрал(а) позицию «' + it.name + '»'); return { ok: true };
+    }],
     ['PATCH', /^\/requests\/(\d+)\/items\/(\d+)$/, function (q, u, m) {
       var r = byId(D.requests, Number(m[1])); if (!r || !canViewRequest(u, r)) throw E(404, 'not_found');
       if (!owner(u, r)) throw E(403, 'forbidden');
       if (r.status !== 'work') throw E(409, 'not_in_work');
       var it = D.items.filter(function (i) { return i.id === Number(m[2]) && i.requestId === r.id; })[0]; if (!it) throw E(404, 'not_found');
       if (q.body.skuId !== undefined) { var c = byId(D.catalog, q.body.skuId); if (!c) throw E(422, 'sku_not_found'); it.skuId = c.id; it.price = c.price; }
+      if (q.body.qty !== undefined) { it.qty = q.body.qty; if (q.body.skuId === undefined && q.body.price === undefined) return { ok: true }; }
       if (q.body.price !== undefined) { if (!it.skuId) throw E(409, 'not_matched'); it.price = q.body.price; }
       it.auto = false;
       r.updatedAt = now(); return { ok: true };

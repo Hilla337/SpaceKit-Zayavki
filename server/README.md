@@ -54,6 +54,8 @@ npm run dev:memory     # http://localhost:8080, база в памяти, пар
 
 Инструкция с картинками: `/guide/` (заказчику) и `/guide/staff.html` (сотрудникам), файлы в `web/guide/`.
 
+Смета в любом виде: браузер читает Excel, Word (.docx), CSV, TXT и текст, фото и PDF распознаёт `POST /ocr`; `POST /catalog/recognize` говорит, какие строки есть в каталоге. При создании заявки нерасшифрованные строки, ссылки (`comment`) и файлы (`hasFiles`, загружаются следом) уходят в переписку. В работе менеджер добавляет и убирает позиции: `POST /requests/:id/items`, `DELETE /requests/:id/items/:itemId`, количество — `PATCH … {qty}`. Пропуск: `passName`, `passPlate` в заявке (миграция 022).
+
 ## Что умеет API
 
 | Метод и путь | Кто | Что делает |

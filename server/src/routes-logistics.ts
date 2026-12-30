@@ -54,11 +54,13 @@ interface StopRow {
   created_at: Date;
   want_date: string | null;
   want_window: string | null;
+  pass_name: string | null;
+  pass_plate: string | null;
 }
 
 const STOP_SELECT = `
   SELECT s.id AS stop_id, s.trip_id, s.seq, s.status AS stop_status, s.reason, s.receiver, s.note AS stop_note, s.media, s.arrived_at, s.done_at,
-         r.id AS request_id, r.status::text AS request_status, r.company_id, c.name AS company_name, m.name AS manager_name, r.created_at, to_char(r.want_date, 'YYYY-MM-DD') AS want_date, r.want_window,
+         r.id AS request_id, r.status::text AS request_status, r.company_id, c.name AS company_name, m.name AS manager_name, r.created_at, to_char(r.want_date, 'YYYY-MM-DD') AS want_date, r.want_window, r.pass_name, r.pass_plate,
          o.id AS object_id, o.jk, o.street, o.house, o.entrance, o.floor, o.apt, o.height_limit, o.lift, o.resp_name, o.resp_phone, o.district,
          o.parking, o.pass, o.extra_info, o.lat, o.lon,
          (SELECT count(*)::int FROM request_items i WHERE i.request_id = r.id) AS items,
@@ -90,7 +92,7 @@ function card(r: StopRow) {
     object: r.object_id
       ? {
           id: r.object_id, jk: r.jk, street: r.street, house: r.house, entrance: r.entrance, floor: r.floor, apt: r.apt, height: r.height_limit,
-          lift: r.lift, resp: r.resp_name, respPhone: r.resp_phone, district: r.district, parking: r.parking, pass: r.pass, info: r.extra_info,
+          lift: r.lift, resp: r.resp_name, respPhone: r.resp_phone, district: r.district, parking: r.parking, pass: r.pass, passName: r.pass_name, passPlate: r.pass_plate, info: r.extra_info,
           lat: r.lat, lon: r.lon,
         }
       : null,

@@ -39,7 +39,7 @@ var LG = (function () {
   function tripDriverPhone(t) { return t.driver ? t.driver.phone : t.ext ? t.ext.phone : null; }
   function objLine(o) {
     if (!o) return '';
-    return [o.lift ? 'лифт: ' + o.lift : '', o.parking ? 'паркинг: ' + o.parking : '', o.pass ? 'пропуск: ' + o.pass : '', o.height ? 'высота: ' + o.height : ''].filter(Boolean).map(esc).join(' · ');
+    return [o.lift ? 'лифт: ' + o.lift : '', o.parking ? 'паркинг: ' + o.parking : '', o.pass ? 'пропуск: ' + [o.pass, o.passName, o.passPlate].filter(Boolean).join(', ') : '', o.height ? 'высота: ' + o.height : ''].filter(Boolean).map(esc).join(' · ');
   }
   // Текст для пропуска: всё, что охране нужно знать о машине.
   function passText(t, s) {
@@ -154,7 +154,7 @@ var LG = (function () {
     var h = '<div class="wrap wide"><div class="row"><h1 class="sp">' + (log ? 'Логистика' : 'Доставка') + '</h1></div>' + tabs('day') +
       '<div class="row lg-days"><button class="btn sm" data-lact="day" data-d="-1">' + ic('back') + '</button><input type="date" class="inp" id="lgDay" value="' + b.day + '" style="width:auto"><button class="btn sm" data-lact="day" data-d="1" style="transform:scaleX(-1)">' + ic('back') + '</button><span class="s">' + dayName(b.day) + '</span><span class="sp"></span>' +
       (log ? '<button class="btn sm" data-lact="newTrip">' + ic('plus') + 'Рейс вручную</button>' : '') + '</div>';
-    if (log && !b.depot) h += '<div class="note warn">Укажите адрес склада во вкладке «Машины и водители»: от него строятся маршруты.</div>';
+    if (log && !b.depot) h += '<div class="note warn">Не указан адрес склада</div>';
     if (log) {
       var act = (L.vehicles || []).filter(function (v) { return v.active; });
       h += '<div class="two day2"><div><h2>Ждут доставки <span class="xs">' + b.pending.length + '</span></h2>';
@@ -162,7 +162,7 @@ var LG = (function () {
         h += '<div class="card"><div class="row" style="margin-bottom:6px"><label class="row xs" style="cursor:pointer"><input type="checkbox" data-lact="selAll"' + (b.pending.every(function (p) { return L.sel[p.requestId]; }) ? ' checked' : '') + '> выбрать все</label></div>' +
           b.pending.map(pendingHtml).join('') +
           '<div class="lg-veh"><div class="xs" style="margin:10px 0 6px">Какие машины едут ' + dayName(b.day) + ':</div>' +
-          (act.length ? act.map(function (v) { return '<label class="lg-chip' + (L.veh[v.id] ? ' on' : '') + '"><input type="checkbox" data-lveh="' + v.id + '"' + (L.veh[v.id] ? ' checked' : '') + '> ' + esc([v.model, v.plate].filter(Boolean).join(' ')) + (v.driverName ? ' <span class="xs">· ' + esc(v.driverName) + '</span>' : v.kind === 'hired' ? ' <span class="xs">· наёмная</span>' : '') + '</label>'; }).join('') : '<span class="xs">Машин пока нет: добавьте во вкладке «Машины и водители»</span>') + '<div class="btns"><button class="btn pri" data-lact="plan">Распределить по машинам</button><span class="xs">Разобьём по направлениям от склада и выстроим лучший порядок объезда</span></div></div></div>';
+          (act.length ? act.map(function (v) { return '<label class="lg-chip' + (L.veh[v.id] ? ' on' : '') + '"><input type="checkbox" data-lveh="' + v.id + '"' + (L.veh[v.id] ? ' checked' : '') + '> ' + esc([v.model, v.plate].filter(Boolean).join(' ')) + (v.driverName ? ' <span class="xs">· ' + esc(v.driverName) + '</span>' : v.kind === 'hired' ? ' <span class="xs">· наёмная</span>' : '') + '</label>'; }).join('') : '<span class="xs">Машин пока нет</span>') + '<div class="btns"><button class="btn pri" data-lact="plan">Распределить по машинам</button></div></div></div>';
       } else h += '<div class="empty">Все заявки распределены</div>';
       h += '</div><div>';
     }
@@ -175,7 +175,7 @@ var LG = (function () {
     var ds = (L.drivers || []).filter(function (d) { return d.active; });
     var cur = t || { day: L.day };
     var body = '<div class="f"><label>Машина</label><select id="tdV">' + opts([['', 'наёмная, не из списка']].concat(vs.map(function (v) { return [v.id, [v.model, v.plate].filter(Boolean).join(' ') + (v.kind === 'hired' ? ' (наёмная)' : '')]; })), cur.vehicle ? cur.vehicle.id : vs[0] ? vs[0].id : '') + '</select></div>' +
-      '<div class="f"><label>Водитель</label><select id="tdD">' + opts([['', 'наёмный (данные ниже)']].concat(ds.map(function (d) { return [d.id, d.name]; })), cur.driver ? cur.driver.id : '') + '</select><div class="xs">Пусто — водитель машины по умолчанию</div></div>' +
+      '<div class="f"><label>Водитель</label><select id="tdD">' + opts([['', 'наёмный (данные ниже)']].concat(ds.map(function (d) { return [d.id, d.name]; })), cur.driver ? cur.driver.id : '') + '</select></div>' +
       '<div class="grid"><div class="f"><label>Наёмный водитель / служба</label><input id="tdEd" value="' + esc(cur.ext && cur.ext.driver || '') + '" placeholder="Яндекс Доставка, Иван"></div>' +
       '<div class="f"><label>Его телефон</label><input id="tdEp" type="tel" value="' + esc(cur.ext && cur.ext.phone || '') + '"></div>' +
       '<div class="f"><label>Госномер наёмной машины</label><input id="tdEn" value="' + esc(cur.ext && cur.ext.plate || '') + '"></div>' +
@@ -199,7 +199,7 @@ var LG = (function () {
     }).catch(fail);
   }
   function geoDialog(objId) {
-    modal('Точка на карте', '<p class="s" style="margin:0 0 10px">Найдите объект в Яндекс Картах, нажмите на точку и скопируйте ссылку «Поделиться» или координаты</p><div class="f"><input id="gT" placeholder="https://yandex.ru/maps/… или 55.75, 37.61"></div>', 'Сохранить', function (bg) {
+    modal('Точка на карте', '<div class="f"><input id="gT" placeholder="Ссылка из Яндекс Карт или 55.75, 37.61"></div>', 'Сохранить', function (bg) {
       var v = bg.querySelector('#gT').value.trim(); if (!v) return false;
       return api('PUT', '/log/objects/' + objId + '/geo', { text: v }).then(function () { toast('Точка сохранена'); reloadDay(); }, function (e) { fail(e); return false; });
     });
@@ -257,7 +257,7 @@ var LG = (function () {
   function reloadMy() { return api('GET', '/log/my').then(function (m) { L.my = m; renderMy(); }); }
   function renderMy() {
     var m = L.my, h = '<div class="wrap"><h1>Мои рейсы</h1>';
-    if (!m.trips.length) h += '<div class="empty">Рейсов пока нет. Логист назначит — придёт уведомление</div>';
+    if (!m.trips.length) h += '<div class="empty">Рейсов пока нет</div>';
     m.trips.forEach(function (t) {
       var open = t.stops.filter(function (s) { return s.status === 'wait' || s.status === 'arrived'; });
       h += '<div class="card lg-trip"><div class="row"><b class="sp">' + dmy(t.day) + ' · ' + esc(tripCar(t)) + '</b>' + tripPill(t.status) + '</div>' +
@@ -284,7 +284,7 @@ var LG = (function () {
     $('app').innerHTML = h + '</div>';
   }
   function finishDialog(t) {
-    modal('Завершить рейс', '<p class="s" style="margin:0 0 10px">По плану ' + km(t.kmPlan) + '. Если ездили иначе, впишите пробег по одометру</p><div class="f"><label>Пробег, км</label><input id="fK" inputmode="decimal" placeholder="' + (t.kmPlan || '') + '"></div>', 'Завершить', function (bg) {
+    modal('Завершить рейс', '<div class="f"><label>Пробег, км (по плану ' + km(t.kmPlan) + ')</label><input id="fK" inputmode="decimal" placeholder="' + (t.kmPlan || '') + '"></div>', 'Завершить', function (bg) {
       var v = bg.querySelector('#fK').value.trim().replace(',', '.');
       return api('POST', '/log/trips/' + t.id + '/finish', v ? { kmFact: Number(v) } : {}).then(function () { toast('Рейс завершён'); refresh(); }, function (e) { fail(e); return false; });
     });
@@ -299,7 +299,7 @@ var LG = (function () {
     range(); loading();
     api('GET', '/log/archive?from=' + L.from + '&to=' + L.to + (L.q ? '&q=' + encodeURIComponent(L.q) : '')).then(function (a) {
       var h = '<div class="wrap wide"><h1>Логистика</h1>' + tabs('archive') + rangeHtml('<input class="inp" id="lgQ" placeholder="Клиент, адрес, № заявки или отгрузки" value="' + esc(L.q) + '" style="flex:1;min-width:200px"><button class="btn sm" data-lact="arcFind">Найти</button><button class="btn sm" data-lact="csv" data-k="deliveries">Скачать таблицу</button>');
-      h += '<p class="xs">Все доставки с фото и видео, кто принял и отгрузки МойСклад — для подсчёта и спорных случаев. Файлы хранятся в переписке заявки.</p>';
+    
       h += a.rows.length ? '<div class="list">' + a.rows.map(function (r) {
         return '<div class="card" style="cursor:default"><div class="row"><b class="sp">' + dmy(r.day) + ' · <a href="#/r/' + r.requestId + '">№' + r.requestId + '</a> · ' + esc(r.companyName) + '</b>' + stopPill(r.status) + '</div>' +
           '<div class="s">' + esc(r.address) + '</div><div class="xs">' + esc([r.driver, r.plate].filter(Boolean).join(', ')) + (r.doneAt ? ' · ' + hhmm(r.doneAt) : '') + (r.receiver ? ' · принял(а): ' + esc(r.receiver) : '') + (r.reason ? ' · причина: ' + esc(r.reason) : '') +
@@ -323,7 +323,7 @@ var LG = (function () {
         (f.drivers.length ? f.drivers.map(function (d) { return '<tr><td>' + esc(d.name) + (d.hired ? ' <span class="tag">наёмный</span>' : '') + '</td><td class="num">' + d.trips + '</td><td class="num">' + d.stops + '</td><td class="num">' + km(d.km) + '</td><td class="num"><b>' + money(d.pay) + '</b></td></tr>'; }).join('') : '<tr><td colspan="5" class="xs">Завершённых рейсов нет</td></tr>') + '</table></div>' +
         '<h2>Рейсы</h2><div class="card"><table><tr><th>Дата</th><th>Водитель</th><th>Машина</th><th class="num">Точек</th><th class="num">Км</th><th class="num">Оплата</th></tr>' +
         f.trips.map(function (r) { return '<tr><td>' + dmy(r.day) + '</td><td>' + esc(r.driver || '—') + '</td><td>' + esc(r.plate || '—') + '</td><td class="num">' + r.delivered + '/' + r.stops + '</td><td class="num">' + km(r.km) + '</td><td class="num">' + money(r.pay) + '</td></tr>'; }).join('') + '</table></div>';
-      $('app').innerHTML = h + '<p class="xs">Свой водитель: ставка за рейс + за километр (ставки во вкладке «Машины и водители», фиксируются при завершении рейса). Наёмный: сумма перевозчику из рейса.</p></div>';
+      $('app').innerHTML = h + '</div>';
     }).catch(fail);
   }
   function kpi(label, v, cls) { return '<div class="card lg-kpi' + (cls ? ' ' + cls : '') + '"><div class="xs">' + label + '</div><div class="lg-kv">' + v + '</div></div>'; }
@@ -342,7 +342,7 @@ var LG = (function () {
           return '<div class="row" style="padding:5px 0;flex-wrap:wrap' + (d.active ? '' : ';opacity:.5') + '"><span class="sp">' + esc(d.name) + ' <span class="xs">' + (d.login ? 'логин ' + esc(d.login) + ' · ' : '') + esc(d.phone || '') + (d.hasPassword ? '' : ' · <span class="tag warn">пароль не задан</span>') + (d.active ? '' : ' · отключён') + '</span></span>' +
             (d.active ? '<button class="btn sm" data-act="resetCode" data-id="' + d.id + '" data-name="' + esc(d.name) + '">' + ic('key') + 'Код для пароля</button>' : '') +
             '<button class="btn sm" data-lact="drvActive" data-d="' + d.id + '" data-on="' + (d.active ? 0 : 1) + '">' + (d.active ? 'Отключить' : 'Включить') + '</button></div>';
-        }).join('') : '<div class="xs">Водителей нет</div>') + '<div class="btns"><button class="btn sm pri" data-lact="drvAdd">' + ic('plus') + 'Водитель</button><span class="xs">Водитель входит по логину и паролю, которые вы ему дадите</span></div></div>' +
+        }).join('') : '<div class="xs">Водителей нет</div>') + '<div class="btns"><button class="btn sm pri" data-lact="drvAdd">' + ic('plus') + 'Водитель</button></div></div>' +
         '<h2>Склад и оплата водителей</h2><div class="card"><div class="grid">' +
         '<div class="f span2"><label>Адрес склада</label><input id="stA" value="' + esc(s.whAddress) + '" placeholder="Москва, …"></div>' +
         '<div class="f span2"><label>Точка склада на карте ' + (s.depot ? '<span class="tag ok">' + s.depot.lat.toFixed(5) + ', ' + s.depot.lon.toFixed(5) + '</span>' : '<span class="tag warn">не задана</span>') + '</label><input id="stC" placeholder="Ссылка из Яндекс Карт или «55.75, 37.61». Пусто — найдём по адресу"></div>' +
@@ -396,8 +396,7 @@ var LG = (function () {
     loading();
     api('GET', '/debts').then(function (d) {
       var h = '<div class="wrap wide"><div class="row"><h1 class="sp">Долги заказчиков</h1><button class="btn sm" data-lact="csv" data-k="debts">Скачать таблицу</button></div>' +
-        '<p class="xs">По отгрузкам МойСклад за полгода: отгружено минус оплачено. Обновляется вместе с остатками. Красный — неделя и больше без оплаты.</p>' +
-        '<div class="lg-kpis">' + kpi('Всего долг', money(d.total), d.total ? 'warn' : 'ok') + kpi('Красных', d.red, d.red ? 'bad' : 'ok') + '</div>';
+            '<div class="lg-kpis">' + kpi('Всего долг', money(d.total), d.total ? 'warn' : 'ok') + kpi('Красных', d.red, d.red ? 'bad' : 'ok') + '</div>';
       h += d.rows.length ? '<div class="card"><table><tr><th></th><th>Контрагент</th>' + (S.me.role === 'admin' ? '<th>Менеджер</th>' : '') + '<th class="num">Долг</th><th class="num">Дней</th><th>Последняя отгрузка</th></tr>' + d.rows.map(function (r) {
         return '<tr data-lact="debt" data-cp="' + esc(r.counterpartyId) + '" style="cursor:pointer"><td><span class="lg-dot ' + r.risk + '"></span></td><td>' + esc(r.name) + '</td>' + (S.me.role === 'admin' ? '<td>' + esc(r.manager || '—') + '</td>' : '') +
           '<td class="num"><b>' + money(r.debt) + '</b></td><td class="num">' + (r.days != null ? r.days : '') + '</td><td>' + (r.last ? when(r.last) : '') + '</td></tr><tr id="debt-' + esc(r.counterpartyId) + '" style="display:none"><td></td><td colspan="5"></td></tr>';
@@ -440,7 +439,7 @@ var LG = (function () {
       case 'geo': return geoDialog(n('o'));
       case 'pass': {
         var f = findStop(n('s')), o = f.s.object || {}, txt = passText(f.t, f.s), w = wa(o.respPhone, txt);
-        var bg = modal('Пропуск: №' + f.s.requestId, '<p class="s" style="margin:0 0 8px">Отправьте ответственному на объекте (' + esc(o.resp || 'не указан') + (o.respPhone ? ', ' + esc(o.respPhone) : '') + ') — он закажет пропуск</p><textarea class="inp" rows="6" readonly>' + esc(txt) + '</textarea>' +
+        var bg = modal('Пропуск: №' + f.s.requestId, '<p class="s" style="margin:0 0 8px">Ответственный на объекте: ' + esc(o.resp || 'не указан') + (o.respPhone ? ', ' + esc(o.respPhone) : '') + '</p><textarea class="inp" rows="6" readonly>' + esc(txt) + '</textarea>' +
           '<div class="btns"><button class="btn sm" data-copy="1">' + ic('copy') + 'Скопировать</button>' + (w ? '<a class="btn sm acc" href="' + w + '" target="_blank" rel="noopener">Отправить в WhatsApp</a>' : '') + '</div>', null);
         bg.querySelector('[data-copy]').addEventListener('click', function () { copy(txt); });
         return;

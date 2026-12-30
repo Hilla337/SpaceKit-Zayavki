@@ -9,7 +9,7 @@ import { MsPrecondition, pushOrder } from './ms-orders.js';
 import { addHistory, customersOfCompany, notifyCustomers, notifyUsers, staffOfCompany } from './services.js';
 import { checkTransition } from './statuses.js';
 import type { AccountStatus, CompanyInfo, RequestInfo, RequestStatus } from './types.js';
-import { catalogIndex, confident, memoKey, type Suggestion } from './matcher.js';
+import { catalogIndex, confident, memoKey, type CatalogIndex, type Suggestion } from './matcher.js';
 
 const UNITS = ['шт', 'м²', 'м', 'уп', 'меш', 'кг', 'л', 'рул', 'лист', 'пар', 'компл'];
 const LIFTS = ['грузовой', 'пассажирский', 'нет'];
@@ -52,6 +52,8 @@ export interface RequestRow {
   vat_invoice: boolean;
   want_date: string | null;
   want_window: string | null;
+  pass_name: string | null;
+  pass_plate: string | null;
   created_at: Date;
   updated_at: Date;
   company_name: string;
@@ -111,7 +113,7 @@ function presentItem(i: ItemRow, staff: boolean, prices: boolean, suggest?: Sugg
 
 export async function loadRequest(q: Queryable, id: number, lock = false): Promise<RequestRow | undefined> {
   const r = await q.query<RequestRow>(
-    `SELECT r.id, r.company_id, r.status, r.created_by, r.object_id, r.change_comment, r.ms_order_id, r.ms_order_name, r.vat_invoice, to_char(r.want_date, 'YYYY-MM-DD') AS want_date, r.want_window, r.created_at, r.updated_at,
+    `SELECT r.id, r.company_id, r.status, r.created_by, r.object_id, r.change_comment, r.ms_order_id, r.ms_order_name, r.vat_invoice, to_char(r.want_date, 'YYYY-MM-DD') AS want_date, r.want_window, r.pass_name, r.pass_plate, r.created_at, r.updated_at,
             c.name AS company_name, c.ms_counterparty_id, c.status AS company_status, c.manager_id, c.show_prices_early
      FROM requests r JOIN companies c ON c.id = r.company_id
      WHERE r.id = $1 ${lock ? 'FOR UPDATE OF r' : ''}`,
@@ -127,6 +129,34 @@ const STATUS_LABEL: Partial<Record<RequestStatus, string>> = {
   new: 'вернул(а) заявку менеджеру на изменение',
   cancelled: 'отменил(а) заявку',
 };
+
+/** Расшифровка строки заказчика: наш код → код Петровича → прошлый выбор менеджера → явный победитель по названию. */
+async function matchItem(
+  q: Queryable,
+  index: CatalogIndex | null,
+  it: { name: string; store?: string; code?: string; skuId?: number },
+): Promise<{ skuId: number; price: number; auto: boolean } | null> {
+  const one = async (sql: string, params: unknown[], auto: boolean) => {
+    const c = (await q.query<{ id: number; price: string }>(sql, params)).rows[0];
+    return c ? { skuId: c.id, price: Number(c.price), auto } : null;
+  };
+  const BY_ID = 'SELECT id, price FROM catalog WHERE id = $1 AND active';
+  // Товар, выбранный заказчиком из нашего каталога, подобран сразу.
+  if (it.skuId !== undefined) return one(BY_ID, [it.skuId], false);
+  if (it.store && it.code) {
+    const byCode = await one('SELECT id, price FROM catalog WHERE store = $1 AND store_code = $2 AND active', [it.store, it.code], false);
+    if (byCode) return byCode;
+  }
+  // Память: так эту строку уже сопоставлял менеджер.
+  const k = memoKey(it.name);
+  if (k) {
+    const known = await one('SELECT c.id, c.price FROM match_memory m JOIN catalog c ON c.id = m.sku_id WHERE m.key = $1 AND c.active', [k], true);
+    if (known) return known;
+  }
+  // По названию берём только явного победителя; менеджер видит пометку и проверяет.
+  const s = index ? index.suggest(it.name) : [];
+  return confident(s) ? one(BY_ID, [s[0]!.skuId], true) : null;
+}
 
 /** Сколько товаров отдаём за один поиск; если нашлось больше, интерфейс просит дописать слово. */
 const CATALOG_LIMIT = 100;
@@ -154,6 +184,10 @@ export function registerRequestRoutes(app: FastifyInstance, deps: Deps): void {
       objectId?: number;
       wantDate?: string;
       wantWindow?: string;
+      passName?: string;
+      passPlate?: string;
+      comment?: string;
+      hasFiles?: boolean;
       items: { name: string; qty: number; unit?: string; url?: string; store?: string; code?: string; note?: string; skuId?: number }[];
     };
   }>(
@@ -170,9 +204,14 @@ export function registerRequestRoutes(app: FastifyInstance, deps: Deps): void {
             objectId: { type: 'integer', minimum: 1 },
             wantDate: { type: 'string', pattern: DATE_RE },
             wantWindow: { type: 'string', enum: WINDOWS },
+            passName: { type: 'string', maxLength: 200 },
+            passPlate: { type: 'string', maxLength: 40 },
+            // Ссылки на корзины и сметы, которые программа не открывает.
+            comment: { type: 'string', maxLength: 4000 },
+            // Следом придут файлы в переписку: заявку можно отправить и без позиций (рукописный список на фото).
+            hasFiles: { type: 'boolean' },
             items: {
               type: 'array',
-              minItems: 1,
               maxItems: 200,
               items: {
                 type: 'object',
@@ -198,7 +237,8 @@ export function registerRequestRoutes(app: FastifyInstance, deps: Deps): void {
       const u = req.user!;
       if (u.role !== 'customer' || u.status !== 'approved' || u.companyId === null) return reply.code(403).send({ error: 'forbidden' });
       const companyId = u.companyId;
-      const { object, objectId, items, wantDate, wantWindow } = req.body;
+      const { object, objectId, items, wantDate, wantWindow, passName, passPlate, comment, hasFiles } = req.body;
+      if (items.length === 0 && !hasFiles && !comment?.trim()) return reply.code(422).send({ error: 'no_items' });
 
       if (objectId === undefined && !object) return reply.code(400).send({ error: 'object_required' });
       if (object) {
@@ -226,73 +266,71 @@ export function registerRequestRoutes(app: FastifyInstance, deps: Deps): void {
         }
 
         const rq = await q.query<{ id: number }>(
-          `INSERT INTO requests (company_id, created_by, object_id, vat_invoice, want_date, want_window)
-           SELECT $1, $2, $3, vat_invoice, $4, $5 FROM companies WHERE id = $1 RETURNING id`,
-          [companyId, u.id, objId, wantDate ?? null, wantDate ? (wantWindow ?? WINDOWS[0]) : null],
+          `INSERT INTO requests (company_id, created_by, object_id, vat_invoice, want_date, want_window, pass_name, pass_plate)
+           SELECT $1, $2, $3, vat_invoice, $4, $5, $6, $7 FROM companies WHERE id = $1 RETURNING id`,
+          [companyId, u.id, objId, wantDate ?? null, wantDate ? (wantWindow ?? WINDOWS[0]) : null, passName?.trim() || null, passPlate?.trim().toUpperCase() || null],
         );
         const requestId = rq.rows[0]!.id;
 
+        const unclear: string[] = [];
         for (const it of items) {
-          let match: 'none' | 'found' = 'none';
-          let skuId: number | null = null;
-          let price: number | null = null;
-          // Товар, выбранный заказчиком из нашего каталога, сразу подобран; иначе пробуем по коду Петровича.
-          if (it.skuId !== undefined) {
-            const c = await q.query<{ id: number; price: string }>('SELECT id, price FROM catalog WHERE id = $1 AND active', [it.skuId]);
-            if (c.rows[0]) {
-              match = 'found';
-              skuId = c.rows[0].id;
-              price = Number(c.rows[0].price);
-            }
-          } else if (it.store && it.code) {
-            const c = await q.query<{ id: number; price: string }>('SELECT id, price FROM catalog WHERE store = $1 AND store_code = $2 AND active', [it.store, it.code]);
-            if (c.rows[0]) {
-              match = 'found';
-              skuId = c.rows[0].id;
-              price = Number(c.rows[0].price);
-            }
-          }
-          // Иначе ищем по названию в нашем каталоге; подбираем только явного победителя, менеджер это видит и проверяет.
-          let auto = false;
-          // Сначала память: так эту строку уже сопоставлял менеджер.
-          if (match === 'none' && it.skuId === undefined) {
-            const k = memoKey(it.name);
-            const c = k
-              ? await q.query<{ id: number; price: string }>('SELECT c.id, c.price FROM match_memory m JOIN catalog c ON c.id = m.sku_id WHERE m.key = $1 AND c.active', [k])
-              : { rows: [] };
-            if (c.rows[0]) {
-              match = 'found';
-              skuId = c.rows[0].id;
-              price = Number(c.rows[0].price);
-              auto = true;
-            }
-          }
-          if (match === 'none' && it.skuId === undefined && index) {
-            const s = index.suggest(it.name);
-            if (confident(s)) {
-              const c = await q.query<{ id: number; price: string }>('SELECT id, price FROM catalog WHERE id = $1 AND active', [s[0]!.skuId]);
-              if (c.rows[0]) {
-                match = 'found';
-                skuId = c.rows[0].id;
-                price = Number(c.rows[0].price);
-                auto = true;
-              }
-            }
-          }
+          const m = await matchItem(q, index, it);
+          if (!m) unclear.push(`${it.name.trim()} — ${it.qty} ${it.unit ?? 'шт'}${it.url ? `\n${it.url}` : ''}`);
           await q.query(
             `INSERT INTO request_items (request_id, store, url, store_code, name, qty, unit, note, match_state, sku_id, price, auto_match)
              VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)`,
-            [requestId, it.store ?? null, it.url ?? null, it.code ?? null, it.name.trim(), it.qty, it.unit ?? 'шт', it.note ?? null, match, skuId, price, auto],
+            [requestId, it.store ?? null, it.url ?? null, it.code ?? null, it.name.trim(), it.qty, it.unit ?? 'шт', it.note ?? null, m ? 'found' : 'none', m?.skuId ?? null, m?.price ?? null, m?.auto ?? false],
           );
         }
 
         await addHistory(q, requestId, u.id, `${u.name} создал(а) заявку`);
+        // Что не расшифровалось — сразу в переписку: там заказчик и менеджер это согласуют.
+        const parts = [
+          unclear.length ? `Нужно уточнить:\n${unclear.slice(0, 60).map((x, i) => `${i + 1}. ${x}`).join('\n')}${unclear.length > 60 ? `\n…и ещё ${unclear.length - 60}` : ''}` : '',
+          comment?.trim() ?? '',
+        ].filter(Boolean);
+        if (parts.length) await q.query('INSERT INTO messages (request_id, author_id, text) VALUES ($1, $2, $3)', [requestId, u.id, parts.join('\n\n')]);
         await notifyUsers(q, await staffOfCompany(q, companyId), requestId, `Новая заявка №${requestId}`);
         return { id: requestId };
       });
 
       if ('error' in result) return reply.code(404).send({ error: result.error });
       return reply.code(201).send({ id: result.id });
+    },
+  );
+
+  // ---- расшифровка списка до отправки: что нашлось в каталоге, а что уйдёт на уточнение ----
+  app.post<{ Body: { items: { name: string; store?: string; code?: string }[] } }>(
+    '/catalog/recognize',
+    {
+      preHandler: app.authenticate,
+      schema: {
+        body: {
+          type: 'object',
+          required: ['items'],
+          additionalProperties: false,
+          properties: {
+            items: {
+              type: 'array',
+              maxItems: 200,
+              items: {
+                type: 'object',
+                required: ['name'],
+                additionalProperties: false,
+                properties: { name: { type: 'string', minLength: 1, maxLength: 300 }, store: { type: 'string', maxLength: 100 }, code: { type: 'string', maxLength: 100 } },
+              },
+            },
+          },
+        },
+      },
+    },
+    async (req, reply) => {
+      const u = req.user!;
+      if (u.role !== 'customer' || u.status !== 'approved') return reply.code(403).send({ error: 'forbidden' });
+      const index = await catalogIndex(db);
+      const found: boolean[] = [];
+      for (const it of req.body.items) found.push((await matchItem(db, index, it)) !== null);
+      return { found };
     },
   );
 
@@ -470,6 +508,8 @@ export function registerRequestRoutes(app: FastifyInstance, deps: Deps): void {
             district: obj.district,
             parking: obj.parking,
             pass: obj.pass,
+            passName: r.pass_name,
+            passPlate: r.pass_plate,
             dominfo: obj.extra_info,
           }
         : null,
@@ -526,6 +566,8 @@ export function registerRequestRoutes(app: FastifyInstance, deps: Deps): void {
         }
 
         if (r.status === 'work' && to === 'confirm') {
+          const any = await q.query('SELECT 1 FROM request_items WHERE request_id = $1 LIMIT 1', [id]);
+          if (!any.rows[0]) return { ok: false, status: 409, body: { error: 'no_items' } };
           const bad = await q.query<{ id: number }>(
             `SELECT id FROM request_items WHERE request_id = $1 AND (match_state = 'none' OR price IS NULL OR price <= 0) ORDER BY id`,
             [id],
@@ -650,8 +692,59 @@ export function registerRequestRoutes(app: FastifyInstance, deps: Deps): void {
     },
   );
 
+  // ---- состав заявки в работе: менеджер добавляет и убирает позиции (то, что согласовали в переписке) ----
+  type Edited = { ok: true; id?: number } | { ok: false; status: number; error: string };
+  async function editable(q: Queryable, u: AuthedUser, rawId: string): Promise<{ r: RequestRow } | { ok: false; status: number; error: string }> {
+    const id = parseId(rawId);
+    const r = id ? await loadRequest(q, id, true) : undefined;
+    if (!r || !canViewRequest(u, requestInfo(r), companyInfo(r))) return { ok: false, status: 404, error: 'not_found' };
+    if (!((u.role === 'admin' || (u.role === 'manager' && r.manager_id === u.id)) && u.status === 'approved')) return { ok: false, status: 403, error: 'forbidden' };
+    if (r.status !== 'work') return { ok: false, status: 409, error: 'not_in_work' };
+    return { r };
+  }
+  app.post<{ Params: { id: string }; Body: { skuId: number; qty?: number } }>(
+    '/requests/:id/items',
+    {
+      preHandler: app.authenticate,
+      schema: {
+        body: { type: 'object', required: ['skuId'], additionalProperties: false, properties: { skuId: { type: 'integer', minimum: 1 }, qty: { type: 'number', exclusiveMinimum: 0, maximum: 1000000 } } },
+      },
+    },
+    async (req, reply) => {
+      const u = req.user!;
+      const out = await db.tx<Edited>(async (q) => {
+        const e = await editable(q, u, req.params.id);
+        if (!('r' in e)) return e;
+        const c = (await q.query<{ id: number; name: string; price: string }>('SELECT id, name, price FROM catalog WHERE id = $1 AND active', [req.body.skuId])).rows[0];
+        if (!c) return { ok: false, status: 422, error: 'sku_not_found' };
+        const ins = await q.query<{ id: number }>(
+          `INSERT INTO request_items (request_id, name, qty, unit, match_state, sku_id, price) VALUES ($1, $2, $3, 'шт', 'found', $4, $5) RETURNING id`,
+          [e.r.id, c.name.slice(0, 300), req.body.qty ?? 1, c.id, Number(c.price)],
+        );
+        await addHistory(q, e.r.id, u.id, `${u.name} добавил(а) позицию «${c.name}»`);
+        return { ok: true, id: ins.rows[0]!.id };
+      });
+      if (!out.ok) return reply.code(out.status).send({ error: out.error });
+      return reply.code(201).send({ id: out.id });
+    },
+  );
+  app.delete<{ Params: { id: string; itemId: string } }>('/requests/:id/items/:itemId', { preHandler: app.authenticate }, async (req, reply) => {
+    const u = req.user!;
+    const out = await db.tx<Edited>(async (q) => {
+      const e = await editable(q, u, req.params.id);
+      if (!('r' in e)) return e;
+      const itemId = parseId(req.params.itemId);
+      const del = itemId ? (await q.query<{ name: string }>('DELETE FROM request_items WHERE id = $1 AND request_id = $2 RETURNING name', [itemId, e.r.id])).rows[0] : undefined;
+      if (!del) return { ok: false, status: 404, error: 'not_found' };
+      await addHistory(q, e.r.id, u.id, `${u.name} убрал(а) позицию «${del.name}»`);
+      return { ok: true };
+    });
+    if (!out.ok) return reply.code(out.status).send({ error: out.error });
+    return { ok: true };
+  });
+
   // ---- подбор позиции из каталога и цена (менеджер своей заявки в работе) ----
-  app.patch<{ Params: { id: string; itemId: string }; Body: { skuId?: number | null; price?: number } }>(
+  app.patch<{ Params: { id: string; itemId: string }; Body: { skuId?: number | null; price?: number; qty?: number } }>(
     '/requests/:id/items/:itemId',
     {
       preHandler: app.authenticate,
@@ -659,7 +752,7 @@ export function registerRequestRoutes(app: FastifyInstance, deps: Deps): void {
         body: {
           type: 'object',
           additionalProperties: false,
-          properties: { skuId: { type: ['integer', 'null'], minimum: 1 }, price: { type: 'number', minimum: 0, maximum: 100000000 } },
+          properties: { skuId: { type: ['integer', 'null'], minimum: 1 }, price: { type: 'number', minimum: 0, maximum: 100000000 }, qty: { type: 'number', exclusiveMinimum: 0, maximum: 1000000 } },
         },
       },
     },
@@ -668,7 +761,7 @@ export function registerRequestRoutes(app: FastifyInstance, deps: Deps): void {
       const id = parseId(req.params.id);
       const itemId = parseId(req.params.itemId);
       if (!id || !itemId) return reply.code(404).send({ error: 'not_found' });
-      if (req.body.skuId === undefined && req.body.price === undefined) return reply.code(400).send({ error: 'nothing_to_change' });
+      if (req.body.skuId === undefined && req.body.price === undefined && req.body.qty === undefined) return reply.code(400).send({ error: 'nothing_to_change' });
 
       type Out = { ok: true } | { ok: false; status: number; body: Record<string, unknown> };
       const out = await db.tx<Out>(async (q) => {
@@ -718,6 +811,8 @@ export function registerRequestRoutes(app: FastifyInstance, deps: Deps): void {
             await q.query('DELETE FROM match_memory WHERE key = $1 AND sku_id = $2', [k, item.sku_id]);
           }
         }
+        if (req.body.qty !== undefined) await q.query('UPDATE request_items SET qty = $2 WHERE id = $1', [itemId, req.body.qty]);
+        if (req.body.skuId === undefined && req.body.price === undefined) return { ok: true };
         // Менеджер посмотрел позицию — пометка «подобрано автоматически» больше не нужна.
         await q.query('UPDATE request_items SET match_state = $2, sku_id = $3, price = $4, auto_match = false WHERE id = $1', [itemId, match, sku, price]);
         return { ok: true };
