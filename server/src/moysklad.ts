@@ -131,9 +131,9 @@ export async function syncCatalog(q: Queryable, products: MsProduct[]): Promise<
     const [store, code] = pc ? [PETROVICH, pc] : ['', p.article && count.get(p.article) === 1 ? p.article : null];
     const price = (priceOf(p, 'Цена продажи') ?? p.salePrices?.[0]?.value ?? 0) / 100;
     await q.query(
-      `INSERT INTO catalog (ms_id, store, store_code, name, price) VALUES ($1, $2, $3, $4, $5)
-       ON CONFLICT (ms_id) DO UPDATE SET store = EXCLUDED.store, store_code = EXCLUDED.store_code, name = EXCLUDED.name, price = EXCLUDED.price, updated_at = now()`,
-      [p.id, store, code, p.name, price],
+      `INSERT INTO catalog (ms_id, store, store_code, name, price, code, article) VALUES ($1, $2, $3, $4, $5, $6, $7)
+       ON CONFLICT (ms_id) DO UPDATE SET store = EXCLUDED.store, store_code = EXCLUDED.store_code, name = EXCLUDED.name, price = EXCLUDED.price, code = EXCLUDED.code, article = EXCLUDED.article, updated_at = now()`,
+      [p.id, store, code, p.name, price, p.code ?? null, p.article ?? null],
     );
   }
   return { upserted: live.length, skipped: products.length - live.length, petrovich };

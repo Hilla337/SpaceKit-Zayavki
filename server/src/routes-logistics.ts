@@ -3,7 +3,7 @@ import { isLogistics } from './access.js';
 import type { AuthedUser, Deps } from './app.js';
 import { normalizePhone } from './auth.js';
 import type { Queryable } from './db.js';
-import { parseId } from './routes-companies.js';
+import { createStaff, CREDENTIALS, parseId } from './routes-companies.js';
 import { distribute, orderStops, parseCoords, tourKm, yandexRouteUrl, type Pt } from './routing.js';
 import { addHistory, customersOfCompany, notifyUsers, staffOfCompany } from './services.js';
 
@@ -316,19 +316,18 @@ export function registerLogisticsRoutes(app: FastifyInstance, deps: Deps): void 
 
   app.get('/log/drivers', { preHandler: app.authenticate }, async (req, reply) => {
     if (!canLoad(req.user!)) return forbid(reply);
-    const r = await db.query<{ id: number; name: string; phone: string | null; status: string; has_password: boolean }>(
-      `SELECT id, name, phone, status, password_hash IS NOT NULL AS has_password FROM users WHERE role = 'driver' ORDER BY status, name`);
-    return r.rows.map((d) => ({ id: d.id, name: d.name, phone: d.phone, active: d.status === 'approved', hasPassword: d.has_password }));
+    const r = await db.query<{ id: number; name: string; login: string | null; phone: string | null; status: string; has_password: boolean }>(
+      `SELECT id, name, login, phone, status, password_hash IS NOT NULL AS has_password FROM users WHERE role = 'driver' ORDER BY status, name`);
+    return r.rows.map((d) => ({ id: d.id, name: d.name, login: d.login, phone: d.phone, active: d.status === 'approved', hasPassword: d.has_password }));
   });
   // Водителя добавляет логист или админ; пароль водитель задаёт по коду сброса (код выдаёт логист).
-  app.post<{ Body: { name: string; phone: string } }>('/log/drivers', { preHandler: app.authenticate, schema: { body: { type: 'object', required: ['name', 'phone'], additionalProperties: false,
-    properties: { name: { type: 'string', minLength: 1, maxLength: 120 }, phone: { type: 'string', maxLength: 40 } } } } }, async (req, reply) => {
+  // Водителя добавляет логист: телефон обязателен (заказчику нужно, кому звонить), логин и пароль логист передаёт водителю.
+  app.post<{ Body: { name: string; phone: string; login?: string; password?: string } }>('/log/drivers', { preHandler: app.authenticate, schema: { body: { type: 'object', required: ['name', 'phone'], additionalProperties: false,
+    properties: { name: { type: 'string', minLength: 1, maxLength: 120 }, ...CREDENTIALS } } } }, async (req, reply) => {
     if (!isLogistics(req.user!)) return forbid(reply);
-    const phone = normalizePhone(req.body.phone);
-    if (!phone) return reply.code(400).send({ error: 'bad_phone' });
-    if ((await db.query('SELECT 1 FROM users WHERE phone = $1', [phone])).rows[0]) return reply.code(409).send({ error: 'phone_taken' });
-    const r = await db.query<{ id: number }>(`INSERT INTO users (phone, name, role, status) VALUES ($1, $2, 'driver', 'approved') RETURNING id`, [phone, req.body.name.trim()]);
-    return reply.code(201).send({ id: r.rows[0]!.id });
+    if (!normalizePhone(req.body.phone)) return reply.code(400).send({ error: 'bad_phone' });
+    const out = await createStaff(db, { ...req.body, role: 'driver' });
+    return 'error' in out ? reply.code(out.code).send({ error: out.error }) : reply.code(201).send(out);
   });
   app.patch<{ Params: { id: string }; Body: { active?: boolean; name?: string } }>('/log/drivers/:id', { preHandler: app.authenticate, schema: { body: { type: 'object', additionalProperties: false,
     properties: { active: { type: 'boolean' }, name: { type: 'string', minLength: 1, maxLength: 120 } } } } }, async (req, reply) => {

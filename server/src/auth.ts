@@ -9,13 +9,22 @@ export function normalizePhone(raw: string): string | null {
   return '+' + d;
 }
 
+/**
+ * Логин: 3–40 знаков, буквы, цифры, точка, дефис, подчёркивание, @; хотя бы одна буква (чтобы не путать с телефоном).
+ * Регистр не важен: храним строчными. Возвращает null, если логин не подходит.
+ */
+export function normalizeLogin(raw: string): string | null {
+  const l = raw.trim().toLowerCase();
+  return /^[a-zа-яё0-9][a-zа-яё0-9._@-]{2,39}$/.test(l) && /[a-zа-яё]/.test(l) ? l : null;
+}
+
 /** Одноразовый код сброса пароля из 6 цифр: менеджер передаёт его клиенту сам (например, в WhatsApp). */
 export function generateCode(): string {
   return String(randomInt(0, 1_000_000)).padStart(6, '0');
 }
 
-export function hashCode(pepper: string, phone: string, code: string): string {
-  return createHmac('sha256', pepper).update(`${phone}:${code}`).digest('hex');
+export function hashCode(pepper: string, userId: number, code: string): string {
+  return createHmac('sha256', pepper).update(`user${userId}:${code}`).digest('hex');
 }
 
 export function safeEqualHex(a: string, b: string): boolean {

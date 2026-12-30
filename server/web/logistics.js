@@ -339,10 +339,10 @@ var LG = (function () {
           return '<tr' + (v.active ? '' : ' style="opacity:.5"') + '><td><b>' + esc(v.plate) + '</b> ' + esc(v.model || '') + (v.kind === 'hired' ? ' <span class="tag">наёмная</span>' : '') + (v.capacityKg ? ' <span class="xs">до ' + v.capacityKg + ' кг</span>' : '') + '</td><td>' + esc(v.driverName || '—') + '</td><td class="num"><button class="btn sm" data-lact="vehEdit" data-v="' + v.id + '">Изменить</button></td></tr>';
         }).join('') + '</table>' : '<div class="xs">Машин нет</div>') + '<div class="btns"><button class="btn sm pri" data-lact="vehEdit">' + ic('plus') + 'Машина</button></div></div>' +
         '<h2>Водители</h2><div class="card">' + (x[1].length ? x[1].map(function (d) {
-          return '<div class="row" style="padding:5px 0;flex-wrap:wrap' + (d.active ? '' : ';opacity:.5') + '"><span class="sp">' + esc(d.name) + ' <span class="xs">' + esc(d.phone || '') + (d.hasPassword ? '' : ' · <span class="tag warn">пароль не задан</span>') + (d.active ? '' : ' · отключён') + '</span></span>' +
+          return '<div class="row" style="padding:5px 0;flex-wrap:wrap' + (d.active ? '' : ';opacity:.5') + '"><span class="sp">' + esc(d.name) + ' <span class="xs">' + (d.login ? 'логин ' + esc(d.login) + ' · ' : '') + esc(d.phone || '') + (d.hasPassword ? '' : ' · <span class="tag warn">пароль не задан</span>') + (d.active ? '' : ' · отключён') + '</span></span>' +
             (d.active ? '<button class="btn sm" data-act="resetCode" data-id="' + d.id + '" data-name="' + esc(d.name) + '">' + ic('key') + 'Код для пароля</button>' : '') +
             '<button class="btn sm" data-lact="drvActive" data-d="' + d.id + '" data-on="' + (d.active ? 0 : 1) + '">' + (d.active ? 'Отключить' : 'Включить') + '</button></div>';
-        }).join('') : '<div class="xs">Водителей нет</div>') + '<div class="btns"><button class="btn sm pri" data-lact="drvAdd">' + ic('plus') + 'Водитель</button><span class="xs">Водитель входит по телефону; пароль задаёт сам по коду, который вы ему отправите</span></div></div>' +
+        }).join('') : '<div class="xs">Водителей нет</div>') + '<div class="btns"><button class="btn sm pri" data-lact="drvAdd">' + ic('plus') + 'Водитель</button><span class="xs">Водитель входит по логину и паролю, которые вы ему дадите</span></div></div>' +
         '<h2>Склад и оплата водителей</h2><div class="card"><div class="grid">' +
         '<div class="f span2"><label>Адрес склада</label><input id="stA" value="' + esc(s.whAddress) + '" placeholder="Москва, …"></div>' +
         '<div class="f span2"><label>Точка склада на карте ' + (s.depot ? '<span class="tag ok">' + s.depot.lat.toFixed(5) + ', ' + s.depot.lon.toFixed(5) + '</span>' : '<span class="tag warn">не задана</span>') + '</label><input id="stC" placeholder="Ссылка из Яндекс Карт или «55.75, 37.61». Пусто — найдём по адресу"></div>' +
@@ -455,10 +455,10 @@ var LG = (function () {
       case 'csv': if ($('lgFrom')) { L.from = $('lgFrom').value; L.to = $('lgTo').value; } return download(el.getAttribute('data-k'));
       case 'photo': return lightbox(el.src);
       case 'vehEdit': return vehDialog(n('v'));
-      case 'drvAdd': return modal('Новый водитель', '<div class="f"><label>Имя и фамилия</label><input id="dN"></div><div class="f"><label>Телефон</label><input id="dP" type="tel" placeholder="+7 999 123-45-67"></div>', 'Добавить', function (bg) {
-        var b = { name: bg.querySelector('#dN').value.trim(), phone: bg.querySelector('#dP').value.trim() };
-        if (!b.name || !b.phone) { toast('Заполните имя и телефон', true); return false; }
-        return api('POST', '/log/drivers', b).then(function (r) { viewFleet(); setTimeout(function () { resetCode(r.id, b.name); }, 300); }, function (e) { fail(e); return false; });
+      case 'drvAdd': return modal('Новый водитель', '<div class="f"><label>Имя и фамилия</label><input id="dN"></div><div class="f"><label>Телефон</label><input id="dP" type="tel" placeholder="+7 999 123-45-67"></div>' + credFields(), 'Добавить', function (bg) {
+        var b = { name: bg.querySelector('#dN').value.trim(), phone: bg.querySelector('#dP').value.trim(), login: $('crLogin').value.trim(), password: $('crPass').value };
+        if (!b.name || !b.phone || !b.login) { toast('Заполните имя, телефон и логин', true); return false; }
+        return api('POST', '/log/drivers', b).then(function () { viewFleet(); credDone(b.name, b.login.toLowerCase(), b.password); }, function (e) { fail(e); return false; });
       });
       case 'drvActive': return api('PATCH', '/log/drivers/' + n('d'), { active: n('on') === 1 }).then(viewFleet).catch(fail);
       case 'saveSettings': {

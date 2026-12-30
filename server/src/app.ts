@@ -5,6 +5,7 @@ import type { Db } from './db.js';
 import { registerAuthRoutes } from './routes-auth.js';
 import { registerChatRoutes } from './routes-chat.js';
 import { registerCompanyRoutes } from './routes-companies.js';
+import { registerJoinRoutes } from './routes-join.js';
 import { registerOcrRoutes } from './routes-ocr.js';
 import { registerLogisticsRoutes } from './routes-logistics.js';
 import { registerStatsRoutes } from './routes-stats.js';
@@ -141,6 +142,7 @@ export function buildApp(deps: Deps): FastifyInstance {
 
   registerAuthRoutes(app, deps, clock);
   registerCompanyRoutes(app, deps, clock);
+  registerJoinRoutes(app, deps);
   registerRequestRoutes(app, deps);
   registerShipRoutes(app, deps);
   registerChatRoutes(app, deps, clock);

@@ -2,8 +2,8 @@ import type { FastifyInstance } from 'fastify';
 import { canApproveCompany, canClaimCompany, canReassignCompany, canViewCompany } from './access.js';
 import type { Deps } from './app.js';
 import type { Queryable } from './db.js';
-import { normalizePhone } from './auth.js';
-import { applyHints, loadHints, suggestHints } from './hints.js';
+import { hashPassword, normalizeLogin, normalizePhone, PASSWORD_MIN } from './auth.js';
+import { applyHints, findHintManager, loadHints, suggestHints } from './hints.js';
 import { notifyCustomers } from './services.js';
 import type { AccountStatus, CompanyInfo } from './types.js';
 
@@ -16,11 +16,46 @@ interface CompanyRow {
   show_prices_early: boolean;
   ms_counterparty_id: string | null;
   vat_invoice: boolean;
+  requested_at?: Date | null;
+  decline_reason?: string | null;
+  declined_name?: string | null;
+  person?: string | null;
+}
+
+const STAFF_ROLES = ['manager', 'picker', 'admin', 'driver', 'logist'] as const;
+type StaffRole = (typeof STAFF_ROLES)[number];
+export const CREDENTIALS = {
+  login: { type: 'string', maxLength: 60 }, password: { type: 'string', minLength: PASSWORD_MIN, maxLength: 200 }, phone: { type: 'string', maxLength: 40 },
+} as const;
+
+/** Новый сотрудник: нужен логин или телефон, чтобы было чем войти. Общее для админа (/staff) и логиста (/log/drivers). */
+export async function createStaff(q: Queryable, b: { role: StaffRole; name: string; login?: string; password?: string; phone?: string }): Promise<{ id: number } | { code: number; error: string }> {
+  const login = b.login?.trim() ? normalizeLogin(b.login) : undefined;
+  if (login === null) return { code: 400, error: 'bad_login' };
+  const phone = b.phone?.trim() ? normalizePhone(b.phone) : undefined;
+  if (phone === null) return { code: 400, error: 'bad_phone' };
+  if (!login && !phone) return { code: 422, error: 'no_login' };
+  if (login && (await loginTaken(q, login))) return { code: 409, error: 'login_taken' };
+  if (phone && (await phoneTaken(q, phone))) return { code: 409, error: 'phone_taken' };
+  const hash = b.password === undefined ? null : await hashPassword(b.password);
+  const r = await q.query<{ id: number }>(
+    `INSERT INTO users (login, phone, name, role, status, password_hash) VALUES ($1, $2, $3, $4::user_role, 'approved', $5) RETURNING id`,
+    [login ?? null, phone ?? null, b.name.trim(), b.role, hash],
+  );
+  return { id: r.rows[0]!.id };
 }
 
 export function parseId(s: string): number | null {
   const n = Number(s);
   return Number.isSafeInteger(n) && n > 0 ? n : null;
+}
+
+/** Занят ли логин или телефон другим человеком. */
+export async function loginTaken(q: Queryable, login: string, exceptId = 0): Promise<boolean> {
+  return (await q.query('SELECT 1 FROM users WHERE login = $1 AND id <> $2', [login, exceptId])).rows.length > 0;
+}
+export async function phoneTaken(q: Queryable, phone: string, exceptId = 0): Promise<boolean> {
+  return (await q.query('SELECT 1 FROM users WHERE phone = $1 AND id <> $2', [phone, exceptId])).rows.length > 0;
 }
 
 const toInfo = (c: CompanyRow): CompanyInfo => ({ id: c.id, status: c.status, managerId: c.manager_id });
@@ -55,13 +90,22 @@ export function registerCompanyRoutes(app: FastifyInstance, deps: Deps, _clock: 
     if (u.status !== 'approved' || (u.role !== 'manager' && u.role !== 'admin')) return reply.code(403).send({ error: 'forbidden' });
 
     const r = await db.query<CompanyRow>(
-      `SELECT c.id, c.name, c.status, c.manager_id, m.name AS manager_name, c.show_prices_early, c.ms_counterparty_id, c.vat_invoice
-       FROM companies c LEFT JOIN users m ON m.id = c.manager_id
+      `SELECT c.id, c.name, c.status, c.manager_id, m.name AS manager_name, c.show_prices_early, c.ms_counterparty_id, c.vat_invoice, c.requested_at, c.decline_reason, d.name AS declined_name,
+              CASE WHEN c.status = 'pending' THEN (SELECT concat_ws(', ', p.name, p.phone) FROM users p WHERE p.company_id = c.id ORDER BY p.id LIMIT 1) END AS person
+       FROM companies c LEFT JOIN users m ON m.id = c.manager_id LEFT JOIN users d ON d.id = c.declined_by
        WHERE $1 = 'admin' OR c.manager_id = $2 OR c.manager_id IS NULL
        ORDER BY c.created_at DESC LIMIT 500`,
       [u.role, u.id],
     );
-    return r.rows.map(present);
+    // У ждущих решения показываем, кто ведёт клиента по списку хозяина, если выбран другой менеджер.
+    return Promise.all(r.rows.map(async (c) => {
+      const hint = c.status === 'pending' ? await findHintManager(db, c.name) : null;
+      return {
+        ...present(c), requestedAt: c.requested_at ?? null, person: c.person ?? null,
+        declined: c.manager_id === null && c.declined_name ? { by: c.declined_name, reason: c.decline_reason } : null,
+        listManager: hint && hint.managerId !== c.manager_id ? hint.managerName : null,
+      };
+    }));
   });
 
   // Менеджер берёт клиента, которого пока никто не ведёт. Дальше клиент только его.
@@ -75,7 +119,7 @@ export function registerCompanyRoutes(app: FastifyInstance, deps: Deps, _clock: 
       if (!c || !canViewCompany(u, toInfo(c))) return 'not_found' as const;
       if (!canClaimCompany(u, toInfo(c))) return c.manager_id !== null ? ('taken' as const) : ('forbidden' as const);
 
-      await q.query('UPDATE companies SET manager_id = $1 WHERE id = $2', [u.id, id]);
+      await q.query('UPDATE companies SET manager_id = $1, declined_by = NULL, decline_reason = NULL WHERE id = $2', [u.id, id]);
       await q.query('INSERT INTO company_manager_history (company_id, from_manager_id, to_manager_id, changed_by) VALUES ($1, NULL, $2, $2)', [id, u.id]);
       return 'ok' as const;
     });
@@ -184,51 +228,39 @@ export function registerCompanyRoutes(app: FastifyInstance, deps: Deps, _clock: 
     const c = await loadCompany(db, id);
     if (!c || !canViewCompany(u, toInfo(c))) return reply.code(404).send({ error: 'not_found' });
     if (!canApproveCompany(u, toInfo(c))) return reply.code(403).send({ error: 'forbidden' });
-    const r = await db.query<{ id: number; name: string; phone: string | null; status: string; position: string | null }>(`SELECT id, name, phone, status, position FROM users WHERE company_id = $1 ORDER BY id`, [id]);
+    const r = await db.query<{ id: number; name: string; login: string | null; phone: string | null; status: string; position: string | null }>(`SELECT id, name, login, phone, status, position FROM users WHERE company_id = $1 ORDER BY id`, [id]);
     return r.rows;
   });
 
   // Сотрудники (для кода сброса пароля). Только админ.
   app.get('/staff', { preHandler: app.authenticate }, async (req, reply) => {
     if (!canReassignCompany(req.user!)) return reply.code(403).send({ error: 'forbidden' });
-    const r = await db.query<{ id: number; name: string; phone: string | null; role: string; has_password: boolean }>(
-      `SELECT id, name, phone, role, password_hash IS NOT NULL AS has_password FROM users WHERE role <> 'customer' ORDER BY role, name`,
+    const r = await db.query<{ id: number; name: string; login: string | null; phone: string | null; role: string; has_password: boolean }>(
+      `SELECT id, name, login, phone, role, password_hash IS NOT NULL AS has_password FROM users WHERE role <> 'customer' ORDER BY role, name`,
     );
-    return r.rows.map((x) => ({ id: x.id, name: x.name, phone: x.phone, role: x.role, hasPassword: x.has_password }));
+    return r.rows.map((x) => ({ id: x.id, name: x.name, login: x.login, phone: x.phone, role: x.role, hasPassword: x.has_password }));
   });
 
-  // Добавить сотрудника (менеджера, сборщика, админа). Только админ. Пароль сотрудник задаст по коду сброса.
-  app.post<{ Body: { role: 'manager' | 'picker' | 'admin' | 'driver' | 'logist'; name: string; phone: string } }>(
+  // Добавить сотрудника. Только админ: задаёт логин и пароль и передаёт их человеку. Телефон — для связи (водителю нужен обязательно).
+  app.post<{ Body: { role: StaffRole; name: string; login?: string; password?: string; phone?: string } }>(
     '/staff',
     {
       preHandler: app.authenticate,
-      schema: {
-        body: {
-          type: 'object',
-          required: ['role', 'name', 'phone'],
-          additionalProperties: false,
-          properties: { role: { type: 'string', enum: ['manager', 'picker', 'admin', 'driver', 'logist'] }, name: { type: 'string', minLength: 1, maxLength: 120 }, phone: { type: 'string', maxLength: 40 } },
-        },
-      },
+      schema: { body: { type: 'object', required: ['role', 'name'], additionalProperties: false, properties: { role: { type: 'string', enum: STAFF_ROLES }, name: { type: 'string', minLength: 1, maxLength: 120 }, ...CREDENTIALS } } },
     },
     async (req, reply) => {
       if (!canReassignCompany(req.user!)) return reply.code(403).send({ error: 'forbidden' });
-      const phone = normalizePhone(req.body.phone);
-      if (!phone) return reply.code(400).send({ error: 'bad_phone' });
-      if ((await db.query('SELECT 1 FROM users WHERE phone = $1', [phone])).rows[0]) return reply.code(409).send({ error: 'phone_taken' });
-      const r = await db.query<{ id: number }>(`INSERT INTO users (phone, name, role, status) VALUES ($1, $2, $3::user_role, 'approved') RETURNING id`, [phone, req.body.name.trim(), req.body.role]);
-      return reply.code(201).send({ id: r.rows[0]!.id });
+      const out = await createStaff(db, req.body);
+      return 'error' in out ? reply.code(out.code).send({ error: out.error }) : reply.code(201).send(out);
     },
   );
 
-  // Телефон сотрудника (например, у четырёх менеджеров из начальных данных его нет). Только админ.
-  // Телефон и роль сотрудника (меняет только админ; свою роль сменить нельзя, чтобы не остаться без админа).
-  app.patch<{ Params: { id: string }; Body: { phone?: string; role?: 'manager' | 'picker' | 'admin' | 'driver' | 'logist' } }>(
+  // Логин, пароль, телефон и роль сотрудника (меняет только админ; свою роль сменить нельзя, чтобы не остаться без админа).
+  app.patch<{ Params: { id: string }; Body: { login?: string; password?: string; phone?: string; role?: StaffRole } }>(
     '/staff/:id',
     {
       preHandler: app.authenticate,
-      schema: { body: { type: 'object', minProperties: 1, additionalProperties: false, properties: {
-        phone: { type: 'string', maxLength: 40 }, role: { type: 'string', enum: ['manager', 'picker', 'admin', 'driver', 'logist'] } } } },
+      schema: { body: { type: 'object', minProperties: 1, additionalProperties: false, properties: { ...CREDENTIALS, role: { type: 'string', enum: STAFF_ROLES } } } },
     },
     async (req, reply) => {
       if (!canReassignCompany(req.user!)) return reply.code(403).send({ error: 'forbidden' });
@@ -236,11 +268,22 @@ export function registerCompanyRoutes(app: FastifyInstance, deps: Deps, _clock: 
       if (!id) return reply.code(404).send({ error: 'not_found' });
       const cur = (await db.query<{ role: string }>(`SELECT role FROM users WHERE id = $1 AND role <> 'customer'`, [id])).rows[0];
       if (!cur) return reply.code(404).send({ error: 'not_found' });
-      if (req.body.phone !== undefined) {
-        const phone = normalizePhone(req.body.phone);
-        if (!phone) return reply.code(400).send({ error: 'bad_phone' });
-        if ((await db.query('SELECT 1 FROM users WHERE phone = $1 AND id <> $2', [phone, id])).rows[0]) return reply.code(409).send({ error: 'phone_taken' });
-        await db.query('UPDATE users SET phone = $2 WHERE id = $1', [id, phone]);
+      // Сначала всё проверяем, потом меняем: логин с занятым именем не должен оставить полдела.
+      const login = req.body.login === undefined ? undefined : normalizeLogin(req.body.login);
+      if (login === null) return reply.code(400).send({ error: 'bad_login' });
+      if (login && (await loginTaken(db, login, id))) return reply.code(409).send({ error: 'login_taken' });
+      const phone = req.body.phone === undefined ? undefined : normalizePhone(req.body.phone);
+      if (phone === null) return reply.code(400).send({ error: 'bad_phone' });
+      if (phone && (await phoneTaken(db, phone, id))) return reply.code(409).send({ error: 'phone_taken' });
+      if (login) await db.query('UPDATE users SET login = $2 WHERE id = $1', [id, login]);
+      if (phone) await db.query('UPDATE users SET phone = $2 WHERE id = $1', [id, phone]);
+      if (req.body.password !== undefined) {
+        const hash = await hashPassword(req.body.password);
+        await db.tx(async (q) => {
+          await q.query('UPDATE users SET password_hash = $2, failed_logins = 0, locked_until = NULL WHERE id = $1', [id, hash]);
+          // Новый пароль закрывает прежние входы (свой собственный вход админа не трогаем).
+          if (id !== req.user!.id) await q.query('DELETE FROM sessions WHERE user_id = $1', [id]);
+        });
       }
       const role = req.body.role;
       if (role !== undefined && role !== cur.role) {
@@ -313,7 +356,7 @@ export function registerCompanyRoutes(app: FastifyInstance, deps: Deps, _clock: 
         const target = await q.query<{ id: number }>(`SELECT id FROM users WHERE id = $1 AND role = 'manager' AND status = 'approved'`, [req.body.managerId]);
         if (!target.rows[0]) return 'bad_manager' as const;
 
-        await q.query('UPDATE companies SET manager_id = $1 WHERE id = $2', [req.body.managerId, id]);
+        await q.query('UPDATE companies SET manager_id = $1, declined_by = NULL, decline_reason = NULL WHERE id = $2', [req.body.managerId, id]);
         await q.query('INSERT INTO company_manager_history (company_id, from_manager_id, to_manager_id, changed_by) VALUES ($1, $2, $3, $4)', [
           id,
           c.manager_id,

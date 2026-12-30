@@ -109,11 +109,17 @@ function dist(a: string, b: string, max: number): number {
   return p[n]!;
 }
 
-export type CatalogRow = { id: number; name: string; price: number; stock: number | null };
+export type CatalogRow = { id: number; name: string; price: number; stock: number | null; code?: string | null; article?: string | null };
+
+// Для поиска «как в МойСклад»: строчные, ё = е, 12,5 = 12.5, «3 х 2» = 3x2.
+const plain = (s: string): string => s.toLowerCase().replace(/ё/g, 'е').replace(/(\d),(?=\d)/g, '$1.').replace(/(\d)\s*[хx×*]\s*(?=\d)/g, '$1x');
+const translit = (s: string): string => s.replace(/[a-zа-я]+/g, (w) => key(w));
+/** Слово запроса стоит в начале слова товара (или после «x» в размере: «20x3/4» находится по «3/4»). */
+const startsWord = (w: string): RegExp => new RegExp((/^[a-zа-я0-9]/.test(w) ? '(?:(?<![a-zа-я0-9])|(?<=\\dx))' : '') + w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
 export type Suggestion = { skuId: number; name: string; price: number; stock: number | null; score: number };
 
 export class CatalogIndex {
-  private readonly docs: { row: CatalogRow; n: number }[] = [];
+  private readonly docs: { row: CatalogRow; n: number; text: string; lat: string }[] = [];
   private readonly byTok = new Map<string, number[]>();
   private readonly sorted: string[];
   private readonly byFirst = new Map<string, string[]>();
@@ -124,7 +130,8 @@ export class CatalogIndex {
     for (const row of rows) {
       const i = this.docs.length;
       const toks = new Set(tokens(row.name));
-      this.docs.push({ row, n: toks.size });
+      const text = plain([row.name, row.code ?? '', row.article ?? ''].join(' '));
+      this.docs.push({ row, n: toks.size, text, lat: translit(text) });
       for (const t of toks) {
         const l = this.byTok.get(t);
         if (l) l.push(i);
@@ -195,6 +202,30 @@ export class CatalogIndex {
     return s.filter((x) => x.score >= Math.max(0.3, top * 0.6)).slice(0, limit).map((x) => x.skuId);
   }
 
+  /**
+   * Строка поиска по каталогу. Первыми — ровно те товары, которые покажет сам МойСклад: каждое слово запроса стоит в начале
+   * какого-то слова названия, кода или артикула («рот» → Ротбанд, но не «поворотный»). Сверено на настоящем каталоге 30.12.2026.
+   * Затем то же в другом алфавите («кна» → Knauf). Если так ничего нет — слова внутри слов, затем умный подбор (основы, опечатки).
+   */
+  find(query: string, limit = 100): number[] {
+    const words = plain(query).split(/\s+/).filter((w) => /[a-zа-я0-9]/.test(w)).slice(0, 8);
+    if (!words.length) return [];
+    const smart = new Map(this.suggest(query, 1000).map((x) => [x.skuId, x.score]));
+    const pick = (res: RegExp[], f: 'text' | 'lat') => {
+      const first = res[0]!;
+      return this.docs
+        .filter((d) => res.every((r) => r.test(d[f])))
+        .map((d) => ({ id: d.row.id, start: d[f].search(first) === 0, score: smart.get(d.row.id) ?? 0, stock: (d.row.stock ?? 0) > 0, len: d.row.name.length }))
+        .sort((a, b) => Number(b.start) - Number(a.start) || b.score - a.score || Number(b.stock) - Number(a.stock) || a.len - b.len)
+        .map((x) => x.id);
+    };
+    const same = [...new Set([...pick(words.map(startsWord), 'text'), ...pick(words.map((w) => startsWord(translit(w))), 'lat')])];
+    if (same.length) return same.slice(0, limit);
+    const inside = this.docs.filter((d) => words.every((w) => d.text.includes(w))).map((d) => d.row.id);
+    if (inside.length) return inside.sort((a, b) => (smart.get(b) ?? 0) - (smart.get(a) ?? 0)).slice(0, limit);
+    return this.search(query, limit);
+  }
+
   /** Лучшие k товаров для строки заказчика. */
   suggest(query: string, k = 3): Suggestion[] {
     const q = [...new Set(tokens(query).filter((t) => !SKIP.has(t)))];
@@ -246,8 +277,8 @@ export async function catalogIndex(db: Queryable): Promise<CatalogIndex> {
   const key = `${sig.n}|${sig.t}|${sig.s}`;
   const c = cache.get(db);
   if (c && c.sig === key) return c.index;
-  const rows = await db.query<{ id: number; name: string; price: string; stock: string | null }>('SELECT id, name, price, stock FROM catalog WHERE active');
-  const index = new CatalogIndex(rows.rows.map((r) => ({ id: Number(r.id), name: r.name, price: Number(r.price), stock: r.stock === null ? null : Number(r.stock) })));
+  const rows = await db.query<{ id: number; name: string; price: string; stock: string | null; code: string | null; article: string | null }>('SELECT id, name, price, stock, code, article FROM catalog WHERE active');
+  const index = new CatalogIndex(rows.rows.map((r) => ({ id: Number(r.id), name: r.name, code: r.code, article: r.article, price: Number(r.price), stock: r.stock === null ? null : Number(r.stock) })));
   cache.set(db, { sig: key, index });
   return index;
 }

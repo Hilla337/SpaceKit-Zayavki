@@ -4,7 +4,7 @@
 // ---------- справочники ----------
 var POSITIONS = { company_head: 'Руководитель компании', project_head: 'Руководитель проекта' };
 var ST = { new: 'Новая', work: 'В обработке', confirm: 'На подтверждении', assembly: 'На сборке', partial: 'Частично отгружена', shipped: 'Отгружена', cancelled: 'Отменена' };
-var CO_ST = { pending: 'ждёт подтверждения', approved: 'подтверждена', blocked: 'заблокирована' };
+var CO_ST = { pending: 'просится на ведение', approved: 'подтверждена', blocked: 'заблокирована' };
 var ROLE = { customer: 'Заказчик', manager: 'Менеджер', picker: 'Сборщик', admin: 'Админ' };
 var UNITS = ['шт', 'м²', 'м', 'уп', 'меш', 'кг', 'л', 'рул', 'лист', 'пар', 'компл'];
 var LIFT = ['грузовой', 'пассажирский', 'нет'];
@@ -15,9 +15,11 @@ var OBJ_F = [
   ['district', 'Район', 0], ['parking', 'Паркинг', 1], ['pass', 'Пропуск', 1], ['dominfo', 'Дополнительная информация', 0],
 ];
 var ERR = {
+  bad_login: 'Логин: от 3 до 40 знаков, буквы, цифры, точка или дефис, без пробелов, хотя бы одна буква', login_taken: 'Такой логин уже занят, придумайте другой', no_login: 'Укажите логин',
+  bad_manager: 'Этот менеджер больше не работает в приложении, выберите другого', already_approved: 'Заявка на ведение уже принята. Обновите страницу', reason_required: 'Напишите причину',
   bad_phone: 'Проверьте номер телефона', too_many_requests: 'Слишком много попыток. Попробуйте через 15 минут', invalid_code: 'Неверный или устаревший код',
-  invalid_credentials: 'Неверный телефон или пароль. Если не задавали пароль или забыли его, нажмите «Забыли пароль?»', locked: 'Слишком много неверных паролей. Вход на этот номер закрыт на 15 минут',
-  phone_taken: 'Этот номер уже зарегистрирован. Войдите или нажмите «Забыли пароль?»', no_phone: 'У человека не указан телефон',
+  invalid_credentials: 'Неверный логин или пароль', locked: 'Слишком много неверных паролей. Вход на этот номер закрыт на 15 минут',
+  phone_taken: 'Этот телефон уже указан у другого человека', no_phone: 'У человека не указан телефон',
   too_many_attempts: 'Слишком много попыток. Запросите новый код', blocked: 'Доступ закрыт', send_failed: 'Не удалось отправить код',
   forbidden: 'Нет прав на это действие', not_found: 'Не найдено', unauthorized: 'Войдите заново', comment_required: 'Нужен комментарий',
   invalid_transition: 'Сейчас это действие недоступно', unpriced_items: 'Не у всех позиций есть товар и цена', not_in_work: 'Заявка не в работе',
@@ -122,7 +124,7 @@ function resetCode(userId, name) {
     if (!yes) return;
     return api('POST', '/users/' + userId + '/reset-code').then(function (x) {
       var code = x.code.slice(0, 3) + ' ' + x.code.slice(3);
-      var text = 'Код для входа в приложение SpaceKit: ' + x.code + '. Откройте «Забыли пароль?», введите телефон ' + x.phone + ', код и новый пароль. Код действует сутки';
+      var text = 'Код для входа в приложение SpaceKit: ' + x.code + '. Откройте «Забыли пароль?», введите логин ' + x.login + ', код и новый пароль. Код действует сутки';
       var bg = document.createElement('div'); bg.className = 'modal-bg';
       bg.innerHTML = '<div class="modal"><h1 style="font-size:19px;margin:0 0 6px">Код для ' + esc(x.name) + '</h1><div class="code" style="margin:10px 0;font-weight:700">' + esc(code) + '</div>' +
         '<p class="s">Отправьте человеку этот текст в WhatsApp или продиктуйте по телефону. Код действует сутки, сработает один раз</p><textarea class="inp" id="rcText" rows="3" readonly>' + esc(text) + '</textarea>' +
@@ -138,21 +140,37 @@ function resetCode(userId, name) {
     }).catch(fail);
   });
 }
+// Логин и пароль сотрудника: задаёт админ (водителю — логист) и сам передаёт человеку.
+function credFields(login) {
+  return '<div class="f"><label>Логин <span class="xs">буквы и цифры, без пробелов</span></label><input id="crLogin" autocomplete="off" autocapitalize="none" spellcheck="false" value="' + esc(login || '') + '"></div>' +
+    '<div class="f"><label>Пароль <span class="xs">не короче 6 символов, видите его только сейчас</span></label><input id="crPass" autocomplete="off" autocapitalize="none" spellcheck="false" value="' + newPass() + '"></div>';
+}
+function newPass() { var a = 'abcdefghjkmnpqrstuvwxyz23456789', o = '', r = crypto.getRandomValues(new Uint32Array(8)); for (var i = 0; i < 8; i++) o += a[r[i] % a.length]; return o; }
+// Готовый текст с доступом: скопировать и отправить человеку.
+function credDone(name, login, pass) {
+  var text = 'Доступ в приложение SpaceKit\n' + location.origin + '\nЛогин: ' + login + '\nПароль: ' + pass;
+  var bg = modal('Доступ для ' + name, '<p class="s" style="margin:0 0 8px">Отправьте человеку этот текст. Пароль он сменит сам в настройках</p><textarea class="inp" rows="4" readonly>' + esc(text) + '</textarea><div class="btns"><button class="btn sm" data-copy="1">Скопировать текст</button></div>', null);
+  bg.querySelector('[data-copy]').addEventListener('click', function () {
+    var t = bg.querySelector('textarea');
+    (navigator.clipboard ? navigator.clipboard.writeText(text) : Promise.reject()).then(function () { toast('Скопировано'); }).catch(function () { t.focus(); t.select(); toast('Выделил текст, скопируйте его'); });
+  });
+}
 function staffAdd() {
-  var bg = document.createElement('div'); bg.className = 'modal-bg';
-  bg.innerHTML = '<div class="modal"><h1 style="font-size:19px;margin:0 0 10px">Новый сотрудник</h1>' +
-    '<div class="f"><label>Должность</label><select id="saRole"><option value="manager">Менеджер</option><option value="admin">Админ</option><option value="picker">Кладовщик</option><option value="logist">Логист</option><option value="driver">Водитель</option></select></div>' +
-    '<div class="f"><label>Имя и фамилия</label><input id="saName" autocomplete="off"></div>' +
-    '<div class="f"><label>Телефон</label><input id="saPhone" type="tel" placeholder="+7 999 123-45-67"></div>' +
-    '<p class="xs">Пароль сотрудник задаст сам: после добавления нажмите «Код для пароля» и отправьте ему код</p>' +
-    '<div class="btns" style="justify-content:flex-end"><button class="btn" id="saNo">Отмена</button><button class="btn pri" id="saYes">Добавить</button></div></div>';
-  document.body.appendChild(bg); $('saName').focus();
-  bg.addEventListener('click', function (e) {
-    if (e.target === bg || e.target.id === 'saNo') return bg.remove();
-    if (e.target.id !== 'saYes') return;
-    var b = { role: $('saRole').value, name: $('saName').value.trim(), phone: $('saPhone').value.trim() };
-    if (!b.name || !b.phone) return toast('Заполните имя и телефон', true);
-    api('POST', '/staff', b).then(function () { bg.remove(); toast('Сотрудник добавлен'); viewCompanies(); }).catch(fail);
+  modal('Новый сотрудник', '<div class="f"><label>Должность</label><select id="saRole"><option value="manager">Менеджер</option><option value="admin">Админ</option><option value="picker">Кладовщик</option><option value="logist">Логист</option><option value="driver">Водитель</option></select></div>' +
+    '<div class="f"><label>Имя и фамилия</label><input id="saName" autocomplete="off"></div>' + credFields() +
+    '<div class="f"><label>Телефон <span class="xs">для связи, водителю обязательно</span></label><input id="saPhone" type="tel" placeholder="+7 999 123-45-67"></div>', 'Добавить', function () {
+    var b = { role: $('saRole').value, name: $('saName').value.trim(), login: $('crLogin').value.trim(), password: $('crPass').value };
+    if ($('saPhone').value.trim()) b.phone = $('saPhone').value.trim();
+    if (!b.name || !b.login) { toast('Заполните имя и логин', true); return false; }
+    if (b.role === 'driver' && !b.phone) { toast('Водителю нужен телефон: его увидят заказчики', true); return false; }
+    return api('POST', '/staff', b).then(function () { viewCompanies(); credDone(b.name, b.login.toLowerCase(), b.password); }, function (e) { fail(e); return false; });
+  });
+}
+function staffCred(u) {
+  modal('Логин и пароль: ' + u.name, '<p class="s" style="margin:0 0 10px">Прежний пароль перестанет действовать, на своих устройствах человек войдёт заново</p>' + credFields(u.login), 'Сохранить', function () {
+    var b = { login: $('crLogin').value.trim(), password: $('crPass').value };
+    if (!b.login) { toast('Укажите логин', true); return false; }
+    return api('PATCH', '/staff/' + u.id, b).then(function () { viewCompanies(); credDone(u.name, b.login.toLowerCase(), b.password); }, function (e) { fail(e); return false; });
   });
 }
 // Клиенты менеджера: выбрать менеджера и вставить его клиентов по одному в строке.
@@ -189,7 +207,7 @@ function coPeople(companyId) {
   if (box.innerHTML) { box.innerHTML = ''; return; }
   api('GET', '/companies/' + companyId + '/users').then(function (l) {
     box.innerHTML = '<div class="ms" style="margin-top:8px">' + (l.length ? l.map(function (u) {
-      return '<div class="row" style="padding:4px 0"><span class="sp">' + esc(u.name) + ' <span class="xs">' + (POSITIONS[u.position] ? POSITIONS[u.position] + ' · ' : '') + esc(u.phone || 'без телефона') + (u.status === 'pending' ? ' · ждёт подтверждения' : '') + '</span></span><button class="btn sm" data-act="resetCode" data-id="' + u.id + '" data-name="' + esc(u.name) + '">' + ic('key') + 'Код сброса пароля</button></div>';
+      return '<div class="row" style="padding:4px 0"><span class="sp">' + esc(u.name) + ' <span class="xs">' + (POSITIONS[u.position] ? POSITIONS[u.position] + ' · ' : '') + (u.login ? 'логин ' + esc(u.login) + ' · ' : '') + esc(u.phone || 'без телефона') + (u.status === 'pending' ? ' · ждёт подтверждения' : '') + '</span></span><button class="btn sm" data-act="resetCode" data-id="' + u.id + '" data-name="' + esc(u.name) + '">' + ic('key') + 'Код сброса пароля</button></div>';
     }).join('') : '<div class="xs">Пока никто не зарегистрирован</div>') + '</div>';
   }).catch(fail);
 }
@@ -333,7 +351,7 @@ function renderTop() {
     var unread = S.notes.filter(function (n) { return !n.read; }).length;
     h += '<div class="who"><span class="nm">' + esc(me.name) + ' · ' + esc(ROLE[me.role] || me.role) + '</span>' +
       '<div class="bw"><button class="ib" data-act="notes" title="Уведомления" aria-label="Уведомления">' + ic('bell') + (unread ? '<span class="n2">' + unread + '</span>' : '') + '</button>' + (S.notesOpen ? notesHtml() : '') + '</div>' +
-      '<button class="ib" data-go="#/settings" title="Настройки" aria-label="Настройки">' + ic('settings') + '</button></div>';
+      (me.status !== 'approved' ? '' : '<button class="ib" data-go="#/settings" title="Настройки" aria-label="Настройки">' + ic('settings') + '</button>') + '</div>';
   }
   $('top').innerHTML = h;
   document.querySelector('.top').style.display = me ? '' : 'none';
@@ -359,46 +377,44 @@ function pollNotes() {
 }
 
 // ---------- вход ----------
-// Вход по телефону и паролю. Экраны: вход, регистрация, сброс пароля по коду от менеджера.
+// Вход по логину и паролю. Экраны: вход, регистрация, сброс пароля по коду от менеджера.
 function viewLogin(step, info) {
   renderTop();
+  clearTimeout(pendT);
   step = step || 'login'; info = info || {};
-  var phoneField = '<div class="f"><label>Телефон</label><input id="phone" type="tel" inputmode="tel" autocomplete="tel" placeholder="+7 999 123-45-67" value="' + esc(info.phone || (S.login && S.login.phone) || '') + '"></div>';
+  var loginField = '<div class="f"><label>Логин' + (step === 'register' ? ' <span class="xs">придумайте: буквы и цифры, без пробелов</span>' : '') + '</label><input id="login" autocomplete="username" autocapitalize="none" spellcheck="false" value="' + esc(info.login || (S.login && S.login.login) || '') + '"></div>';
   var h = '<div class="wrap"><img class="login-logo" src="/logo.png" alt="spacekit, комплектация пространств"><div class="card">';
   if (step === 'login') {
-    h += '<h1 style="margin-top:0">Вход</h1>' + phoneField +
+    h += '<h1 style="margin-top:0">Вход</h1>' + loginField +
       '<div class="f"><label>Пароль</label><input id="pass" type="password" autocomplete="current-password"></div>' +
       '<button class="btn pri full" data-act="doLogin">Войти</button>' +
       '<div class="btns" style="justify-content:space-between"><button class="btn sm" data-act="toRegister">Регистрация</button><button class="btn sm" data-act="toReset">Забыли пароль?</button></div>';
     // Демо-страница: вход за любую роль одной кнопкой.
-    if (window.SK_DEMO) h += '<div class="note" style="margin:14px 0 0"><b>Демо:</b> Войдите за любую должность, данные тестовые и живут только в этом браузере.<div class="btns" style="margin-top:10px">' + window.SK_DEMO.roles.map(function (r) { return '<button class="btn sm" data-act="demoLogin" data-phone="' + r[1] + '">' + esc(r[0]) + '</button>'; }).join('') + '</div></div>';
+    if (window.SK_DEMO) h += '<div class="note" style="margin:14px 0 0"><b>Демо:</b> Войдите за любую должность, данные тестовые и живут только в этом браузере.<div class="btns" style="margin-top:10px">' + window.SK_DEMO.roles.map(function (r) { return '<button class="btn sm" data-act="demoLogin" data-login="' + r[1] + '">' + esc(r[0]) + '</button>'; }).join('') + '</div></div>';
   } else if (step === 'register') {
-    h += '<h1 style="margin-top:0">Регистрация</h1><div class="note">После регистрации менеджер подтвердит вашу компанию, и можно будет создавать заявки</div>' + phoneField +
-      '<div class="f"><label>Ваше имя <i>*</i></label><input id="pname" autocomplete="name"></div>' +
-      '<div class="f"><label>Компания <i>*</i></label><input id="pcompany" autocomplete="organization"></div>' +
-      '<div class="f"><label>Ваша должность <i>*</i></label><select id="ppos">' + Object.keys(POSITIONS).map(function (k) { return '<option value="' + k + '">' + POSITIONS[k] + '</option>'; }).join('') + '</select></div>' +
+    h += '<h1 style="margin-top:0">Регистрация</h1><div class="note">Придумайте логин и пароль. Дальше выберете своего менеджера, и после его ответа можно будет заказывать</div>' + loginField +
       '<div class="f"><label>Пароль <i>*</i> <span class="xs">не короче 6 символов</span></label><input id="pass" type="password" autocomplete="new-password"></div>' +
       '<div class="f"><label>Пароль ещё раз <i>*</i></label><input id="pass2" type="password" autocomplete="new-password"></div>' +
       '<button class="btn pri full" data-act="doRegister">Зарегистрироваться</button><div class="btns"><button class="btn sm" data-act="toLogin">' + ic('back') + 'У меня уже есть пароль</button></div>';
   } else {
-    h += '<h1 style="margin-top:0">Новый пароль</h1><div class="note">Попросите своего менеджера прислать код сброса (менеджерам код выдаёт администратор). Код из 6 цифр действует сутки</div>' + phoneField +
+    h += '<h1 style="margin-top:0">Новый пароль</h1><div class="note">Попросите своего менеджера прислать код сброса (менеджерам код выдаёт администратор). Код из 6 цифр действует сутки</div>' + loginField +
       '<div class="f"><label>Код от менеджера</label><input id="rcode" class="code" inputmode="numeric" maxlength="6" autocomplete="one-time-code" placeholder="······"></div>' +
       '<div class="f"><label>Новый пароль <span class="xs">не короче 6 символов</span></label><input id="pass" type="password" autocomplete="new-password"></div>' +
       '<div class="f"><label>Новый пароль ещё раз</label><input id="pass2" type="password" autocomplete="new-password"></div>' +
       '<button class="btn pri full" data-act="doReset">Сохранить и войти</button><div class="btns"><button class="btn sm" data-act="toLogin">' + ic('back') + 'Ко входу</button></div>';
   }
   $('app').innerHTML = h + '</div></div>';
-  S.login = { step: step, phone: info.phone || (S.login && S.login.phone) || '' };
-  var f = $('phone'); if (f && f.value && $(step === 'register' ? 'pname' : step === 'reset' ? 'rcode' : 'pass')) f = $(step === 'register' ? 'pname' : step === 'reset' ? 'rcode' : 'pass');
+  S.login = { step: step, login: info.login || (S.login && S.login.login) || '' };
+  var f = $('login'); if (f && f.value) f = $(step === 'reset' ? 'rcode' : 'pass') || f;
   if (f) f.focus();
 }
-function loggedIn(r) { $('toast').className = 'toast'; S.token = r.token; store('token', r.token); S.me = null; S.notes = []; S.notesOpen = false; S._notesLoaded = false; S.listTab = null; S.managers = null; S.staff = null; go('#/'); boot(); }
-function phoneVal() { var p = $('phone').value.trim(); S.login.phone = p; return p; }
+function loggedIn(r) { S.joinEdit = false; $('toast').className = 'toast'; S.token = r.token; store('token', r.token); S.me = null; S.notes = []; S.notesOpen = false; S._notesLoaded = false; S.listTab = null; S.managers = null; S.staff = null; go('#/'); boot(); }
+function loginVal() { var p = $('login').value.trim(); S.login.login = p; return p; }
 function samePass() { if ($('pass').value.length < 6) { toast('Пароль не короче 6 символов', true); return false; } if ($('pass').value !== $('pass2').value) { toast('Пароли не совпадают', true); return false; } return true; }
-function doLogin() { api('POST', '/auth/login', { phone: phoneVal(), password: $('pass').value }).then(loggedIn).catch(fail); }
+function doLogin() { api('POST', '/auth/login', { login: loginVal(), password: $('pass').value }).then(loggedIn).catch(fail); }
 function doRegister() {
-  var b = { phone: phoneVal(), name: $('pname').value.trim(), company: $('pcompany').value.trim(), password: $('pass').value, position: $('ppos').value };
-  if (!b.name || !b.company) return toast('Заполните имя и компанию', true);
+  var b = { login: loginVal(), password: $('pass').value };
+  if (!b.login) return toast('Придумайте логин', true);
   if (!samePass()) return;
   api('POST', '/auth/register', b).then(loggedIn).catch(fail);
 }
@@ -406,19 +422,61 @@ function doReset() {
   var code = $('rcode').value.replace(/\D/g, '');
   if (code.length !== 6) return toast('Код из 6 цифр', true);
   if (!samePass()) return;
-  api('POST', '/auth/reset', { phone: phoneVal(), code: code, password: $('pass').value }).then(function (r) { toast('Пароль сохранён'); loggedIn(r); }).catch(fail);
+  api('POST', '/auth/reset', { login: loginVal(), code: code, password: $('pass').value }).then(function (r) { toast('Пароль сохранён'); loggedIn(r); }).catch(fail);
 }
 
+// Пока менеджер не принял: заявка на ведение, ожидание ответа или отказ с выбором другого менеджера.
+var pendT;
 function viewPending() {
-  $('app').innerHTML = '<div class="wrap"><h1>Здравствуйте, ' + esc(S.me.name) + '</h1><div class="card"><p>Ваша компания ждёт подтверждения менеджером. Как только её подтвердят, придёт SMS и здесь можно будет создавать заявки</p>' +
-    '<div class="btns"><button class="btn" data-act="reloadMe">Проверить ещё раз</button><button class="btn" data-act="logout">Выйти</button></div></div></div>';
+  clearTimeout(pendT);
+  var a = S.me.application || { state: 'none' };
+  if (a.state === 'sent' && !S.joinEdit) {
+    $('app').innerHTML = '<div class="wrap"><h1>Заявка на ведение отправлена</h1><div class="card"><table class="lt still"><tbody><tr><td class="s">Компания</td><td><b>' + esc(a.company) + '</b></td></tr><tr><td class="s">Менеджер</td><td><b>' + esc(a.managerName || 'ответит первый свободный') + '</b></td></tr><tr><td class="s">Телефон</td><td>' + esc(a.phone || '') + '</td></tr></tbody></table>' +
+      '<p style="margin:14px 0 0">Как только менеджер примет заявку, здесь откроются каталог и заказы. Страница обновится сама</p>' +
+      '<div class="btns"><button class="btn" data-act="joinEdit">Изменить заявку</button><button class="btn" data-act="logout">Выйти</button></div></div></div>';
+    pendT = setTimeout(pendingPoll, 8000);
+    return;
+  }
+  api('GET', '/managers').then(function (l) {
+    var pick = a.state === 'sent' ? (a.managerId || 0) : null;
+    $('app').innerHTML = '<div class="wrap"><h1>Заявка на ведение</h1>' + (a.state === 'declined' ? '<div class="note bad"><b>' + esc(a.declinedBy) + ' не сможет вести вашу компанию.</b> ' + esc(a.reason || '') + '. Выберите другого менеджера</div>' : '') +
+      '<div class="card"><h2 style="margin-top:0">Кто будет вас вести</h2><div class="mgrs" role="radiogroup" aria-label="Менеджер">' + l.map(function (m) { return mgrOpt(m.id, m.name, pick); }).join('') + mgrOpt(0, 'Не знаю, кто мой менеджер', pick) + '</div>' +
+      '<h2>О вас</h2><div class="f"><label>Имя и фамилия <i>*</i></label><input id="jName" autocomplete="name" value="' + esc(a.name || '') + '"></div>' +
+      '<div class="f"><label>Компания <i>*</i></label><input id="jCompany" autocomplete="organization" value="' + esc(a.company || '') + '"></div>' +
+      '<div class="f"><label>Телефон <i>*</i> <span class="xs">менеджер позвонит, если будут вопросы</span></label><input id="jPhone" type="tel" inputmode="tel" autocomplete="tel" placeholder="+7 999 123-45-67" value="' + esc(a.phone || '') + '"></div>' +
+      '<div class="f"><label>Ваша должность <i>*</i></label><select id="jPos">' + Object.keys(POSITIONS).map(function (k) { return '<option value="' + k + '"' + (k === a.position ? ' selected' : '') + '>' + POSITIONS[k] + '</option>'; }).join('') + '</select></div>' +
+      '<button class="btn pri full" data-act="joinSend">Отправить заявку</button><div class="btns">' + (a.state === 'sent' ? '<button class="btn sm" data-act="joinBack">' + ic('back') + 'Не менять</button>' : '') + '<button class="btn sm" data-act="logout">Выйти</button></div></div></div>';
+  }).catch(fail);
+}
+function mgrOpt(id, name, pick) { return '<label class="mgr"><input type="radio" name="jMgr" value="' + id + '"' + (pick === id ? ' checked' : '') + '><span>' + esc(name) + '</span></label>'; }
+// Ответил ли менеджер: проверяем сами, чтобы человеку не обновлять страницу.
+function pendingPoll() {
+  if (!S.token || !S.me || S.me.status === 'approved') return;
+  api('GET', '/me').then(function (me) {
+    var was = JSON.stringify(S.me.application) + S.me.status; S.me = me;
+    if (me.status === 'approved') { toast('Менеджер принял заявку. Можно заказывать'); S.joinEdit = false; go('#/new'); }
+    else if (!S.joinEdit && JSON.stringify(me.application) + me.status !== was) viewPending();
+    else pendT = setTimeout(pendingPoll, 8000);
+  }).catch(function () { pendT = setTimeout(pendingPoll, 8000); });
+}
+function joinSend() {
+  var m = document.querySelector('[name=jMgr]:checked');
+  if (!m) return toast('Выберите менеджера', true);
+  var b = { managerId: Number(m.value) || null, name: $('jName').value.trim(), company: $('jCompany').value.trim(), phone: $('jPhone').value.trim(), position: $('jPos').value };
+  if (!b.name || !b.company || !b.phone) return toast('Заполните имя, компанию и телефон', true);
+  api('POST', '/me/application', b).then(function (a) { S.me.application = a; S.me.name = b.name; S.joinEdit = false; renderTop(); viewPending(); window.scrollTo(0, 0); }).catch(fail);
+}
+function changeLogin() {
+  modal('Логин для входа', '<div class="f"><label>Логин <span class="xs">буквы и цифры, без пробелов</span></label><input id="myLogin" autocomplete="username" autocapitalize="none" spellcheck="false" value="' + esc(S.me.login || '') + '"></div>', 'Сохранить', function () {
+    return api('POST', '/me/login', { login: $('myLogin').value }).then(function (x) { S.me.login = x.login; toast('Логин сохранён: ' + x.login); viewSettings(); }, function (e) { fail(e); return false; });
+  });
 }
 
 function fillPushBox() { var b = $('pushBox'); if (b) pushState().then(function (st) { var b2 = $('pushBox'); if (b2) b2.innerHTML = pushBlock(st); }); }
 function viewSettings() {
-  $('app').innerHTML = '<div class="wrap"><h1>Настройки</h1><div class="card"><div class="b">' + esc(S.me.name) + '</div><div class="s">' + esc(ROLE[S.me.role]) + '</div><div id="pushBox"></div>' +
+  $('app').innerHTML = '<div class="wrap"><h1>Настройки</h1><div class="card"><div class="b">' + esc(S.me.name) + '</div><div class="s">' + esc(ROLE[S.me.role]) + '</div><div class="s" style="margin-top:6px">Логин: <b>' + esc(S.me.login || 'не задан, вход по телефону ' + (S.me.phone || '')) + '</b></div><div id="pushBox"></div>' +
     (S.me.role === 'customer' && S.me.smsAvailable ? '<label class="chk' + (S.me.smsEnabled ? ' on' : '') + '" data-act="toggleSms" style="margin-top:12px"><div class="box">' + (S.me.smsEnabled ? ic('check') : '') + '</div><div>SMS о заявках<div class="xs">Подтверждение, отгрузка, отмена. Уведомления в приложении остаются всегда</div></div></label>' : '') +
-    '<div class="btns"><button class="btn" data-go="#/help">Как пользоваться</button><button class="btn" data-act="changePass">' + ic('key') + 'Сменить пароль</button><button class="btn bad" data-act="logout">' + ic('logout') + 'Выйти</button></div></div><div id="buySet"></div></div>';
+    '<div class="btns"><button class="btn" data-go="#/help">Как пользоваться</button><button class="btn" data-act="changePass">' + ic('key') + 'Сменить пароль</button><button class="btn" data-act="changeLogin">' + (S.me.login ? 'Сменить логин' : 'Задать логин') + '</button><button class="btn bad" data-act="logout">' + ic('logout') + 'Выйти</button></div></div><div id="buySet"></div></div>';
   fillPushBox();
   if (window.CRM && S.me.role === 'admin') CRM.loadBuySettings();
 }
@@ -554,13 +612,14 @@ function renderNew() {
 }
 
 // разбор строки «название — 10 шт» или ссылки
-var UNIT_RX = /^(шт|штук|м2|м²|кв\.?м|п\.?м|м|уп|упак|меш|мешк|кг|л|литр|рул|лист)/i;
+var UNIT_RX = /^(шт|штук|м2|м²|кв\.?м|п\.?м|м|уп|упак|меш|мешк|кг|л|литр|рул|лист|пар|компл)/i;
 function normUnit(u) {
   u = (u || '').toLowerCase().replace(/\s+/g, '');
   if (/^(м2|м²|кв\.?м)/.test(u)) return 'м²';
   if (/^(п\.?м|м)$/.test(u)) return 'м';
   if (/^уп/.test(u)) return 'уп'; if (/^меш/.test(u)) return 'меш'; if (/^кг/.test(u)) return 'кг';
-  if (/^(л|литр)/.test(u)) return 'л'; if (/^рул/.test(u)) return 'рул'; if (/^лист/.test(u)) return 'лист';
+  // «лист» проверяем раньше «л»: иначе 40 листов превращались в 40 литров.
+  if (/^лист/.test(u)) return 'лист'; if (/^л/.test(u)) return 'л'; if (/^рул/.test(u)) return 'рул'; if (/^пар/.test(u)) return 'пар'; if (/^компл/.test(u)) return 'компл';
   return 'шт';
 }
 function parseLink(u) {
@@ -883,7 +942,7 @@ function custCatalogSearch(input) {
       $('ddCust').setAttribute('data-q', q);
       $('ddCust').innerHTML = '<div class="dd">' + (l.length ? l.map(function (c) {
         return '<div data-act="custPick" data-sku="' + c.id + '">' + esc(c.name) + (c.inStock === true ? ' <span class="tag ok">в наличии</span>' : c.inStock === false ? ' <span class="tag">под заказ</span>' : '') + '</div>';
-      }).join('') : '<div class="xs">В каталоге не нашлось. Попробуйте другое слово или напишите менеджеру в переписке после отправки заявки</div>') + '</div>';
+      }).join('') + (l.length >= 100 ? '<div class="xs">Показаны первые 100. Допишите ещё слово или размер, чтобы сузить</div>' : '') : '<div class="xs">В каталоге не нашлось. Попробуйте другое слово или напишите менеджеру в переписке после отправки заявки</div>') + '</div>';
     }).catch(fail);
   }, 200);
 }
@@ -910,7 +969,7 @@ function catalogSearch(input) {
     api('GET', '/catalog?q=' + encodeURIComponent(q)).then(function (l) {
       var box = $('dd' + id), now = document.querySelector('[data-cat="' + id + '"]'); if (!box || !now || now.value.trim() !== q) return;
       box.setAttribute('data-q', q);
-      box.innerHTML = l.length ? '<div class="dd">' + l.map(function (c) { return '<div data-act="pickSku" data-item="' + id + '" data-sku="' + c.id + '">' + esc(c.name) + ' <span class="xs">' + money(c.price) + (c.storeCode ? ' · ' + esc(c.storeCode) : '') + '</span>' + stockTag(c.stock) + '</div>'; }).join('') + '</div>' : '<div class="dd"><div class="xs">Ничего не нашлось</div></div>';
+      box.innerHTML = l.length ? '<div class="dd">' + l.map(function (c) { return '<div data-act="pickSku" data-item="' + id + '" data-sku="' + c.id + '">' + esc(c.name) + ' <span class="xs">' + money(c.price) + (c.code ? ' · код ' + esc(c.code) : '') + (c.article ? ' · арт. ' + esc(c.article) : '') + '</span>' + stockTag(c.stock) + '</div>'; }).join('') + (l.length >= 100 ? '<div class="xs">Показаны первые 100. Допишите ещё слово или размер, чтобы сузить</div>' : '') + '</div>' : '<div class="dd"><div class="xs">Ничего не нашлось</div></div>';
     }).catch(fail);
   }, 250);
 }
@@ -1362,7 +1421,7 @@ function renderCompanies() {
   var me = S.me, f = S.coFilter || 'all', adm = me.role === 'admin' && S.staff;
   if (f === 'staff' && !adm) f = 'all';
   var tests = { all: function () { return true; }, mine: function (c) { return c.managerId === me.id; }, free: function (c) { return c.managerId === null; }, pending: function (c) { return c.status === 'pending'; } };
-  var tabs = [['all', 'Все']].concat(me.role === 'manager' ? [['mine', 'Мои']] : [], [['free', 'Не распределены'], ['pending', 'Ждут подтверждения']]);
+  var tabs = [['all', 'Все']].concat(me.role === 'manager' ? [['mine', 'Мои']] : [], [['free', 'Не распределены'], ['pending', 'Просятся на ведение']]);
   $('app').innerHTML = '<div class="wrap wide"><div class="row lhead"><h1>Клиенты</h1><span class="sp"></span>' + (f === 'staff' ? '' : '<input class="inp find" id="coQ" type="search" placeholder="Поиск по названию" autocomplete="off" value="' + esc(S.coQ || '') + '">') + '</div>' +
     '<div class="tabs">' + tabs.map(function (t) { return '<button data-act="coFilter" data-f="' + t[0] + '" class="' + (t[0] === f ? 'on' : '') + '">' + t[1] + ' <span class="xs">' + S.companies.filter(tests[t[0]]).length + '</span></button>'; }).join('') +
     (adm ? '<button data-act="coFilter" data-f="staff" class="' + (f === 'staff' ? 'on' : '') + '">Сотрудники <span class="xs">' + S.staff.length + '</span></button>' : '') + '</div>' +
@@ -1383,21 +1442,20 @@ function fillCompanies(test) {
         (own && linked ? '<button class="btn sm" data-act="cpOpen" data-id="' + c.id + '">Сменить</button>' : '') +
         (own ? '<div class="pick sp" id="cpw' + c.id + '"' + (linked ? ' hidden' : '') + '><input class="inp slim" data-cp="' + c.id + '" placeholder="Найти в МойСклад…" autocomplete="off"><div id="cp' + c.id + '"></div></div>' : '') + '</div>';
       var acts = (c.managerId === null && me.role === 'manager' ? '<button class="btn sm" data-act="claim" data-id="' + c.id + '">Взять клиента</button>' : '') +
-        (own && c.status === 'pending' ? '<button class="btn sm pri" data-act="approve" data-id="' + c.id + '">Подтвердить</button>' : '') +
+        (own && c.status === 'pending' ? '<button class="btn sm pri" data-act="approve" data-id="' + c.id + '">Принять</button><button class="btn sm" data-act="decline" data-id="' + c.id + '" data-name="' + esc(c.name) + '">Отказать</button>' : '') +
         (own ? '<button class="btn sm" data-act="coPeople" data-id="' + c.id + '">' + ic('users') + 'Люди и пароли</button>' : '');
-      return '<tbody><tr><td><b>' + esc(c.name) + '</b>' + (c.status === 'approved' ? '' : ' <span class="pill p-' + c.status + '">' + esc(CO_ST[c.status]) + '</span>') + '</td><td>' + who + '</td><td class="c-cp">' + cp + '</td>' +
+      return '<tbody><tr><td><b>' + esc(c.name) + '</b>' + (c.status === 'approved' ? '' : ' <span class="pill p-' + c.status + '">' + esc(CO_ST[c.status]) + '</span>') + (c.person ? '<div class="xs">' + esc(c.person) + '</div>' : '') + (c.listManager ? '<div class="xs">По списку клиента ведёт ' + esc(c.listManager) + '</div>' : '') + (c.declined ? '<div class="xs">Отказ: ' + esc(c.declined.by) + ' — ' + esc(c.declined.reason || '') + '</div>' : '') + '</td><td>' + who + '</td><td class="c-cp">' + cp + '</td>' +
         '<td>' + (own ? '<label class="row xs" style="cursor:pointer"><input type="checkbox" data-act="coVat" data-id="' + c.id + '"' + (c.vatInvoice ? ' checked' : '') + '><span class="mob">счёт с НДС</span></label>' : c.vatInvoice ? 'да' : '') + '</td>' +
         '<td class="num"><div class="row acts">' + acts + '</div></td></tr><tr class="subrow"><td colspan="5"><div id="people' + c.id + '"></div></td></tr></tbody>';
     }).join('') + '</table></div>';
 }
 function staffHtml() {
   var me = S.me;
-  return '<div class="card lt-card"><table class="lt still"><thead><tr><th>Имя</th><th>Должность</th><th>Телефон</th><th></th></tr></thead><tbody>' + S.staff.map(function (u) {
+  return '<div class="card lt-card"><table class="lt still"><thead><tr><th>Имя</th><th>Должность</th><th>Логин</th><th>Телефон</th><th></th></tr></thead><tbody>' + S.staff.map(function (u) {
     var self = u.id === me.id;
     return '<tr><td><b>' + esc(u.name) + '</b></td><td>' + (self ? esc(ROLE[u.role] || u.role) : '<select class="inp slim" data-act="staffRole" data-id="' + u.id + '" data-name="' + esc(u.name) + '" aria-label="Должность">' + ['manager', 'picker', 'logist', 'driver', 'admin'].map(function (k) { return '<option value="' + k + '"' + (k === u.role ? ' selected' : '') + '>' + esc(ROLE[k] || k) + '</option>'; }).join('') + '</select>') + '</td>' +
-      '<td>' + (u.phone ? esc(u.phone) : '<span class="tag warn">нет телефона</span>') + (u.phone && !u.hasPassword ? ' <span class="tag warn">пароль не задан</span>' : '') + '</td><td class="num"><div class="row acts">' +
-      (self ? '' : '<button class="btn sm" data-act="staffPhone" data-id="' + u.id + '" data-name="' + esc(u.name) + '">' + ic('phone') + (u.phone ? 'Сменить телефон' : 'Задать телефон') + '</button>') +
-      (u.phone && !self ? '<button class="btn sm" data-act="resetCode" data-id="' + u.id + '" data-name="' + esc(u.name) + '">' + ic('key') + 'Код для пароля</button>' : '') + '</div></td></tr>';
+      '<td>' + (u.login ? esc(u.login) : '<span class="xs">входит по телефону</span>') + (u.hasPassword ? '' : ' <span class="tag warn">пароль не задан</span>') + '</td><td>' + (u.phone ? esc(u.phone) : '<span class="xs">не указан</span>') + '</td><td class="num"><div class="row acts">' +
+      (self ? '' : '<button class="btn sm" data-act="staffCred" data-id="' + u.id + '">' + ic('key') + 'Логин и пароль</button><button class="btn sm" data-act="staffPhone" data-id="' + u.id + '" data-name="' + esc(u.name) + '">' + ic('phone') + 'Телефон</button>') + '</div></td></tr>';
   }).join('') + '</tbody></table></div><div class="btns"><button class="btn sm pri" data-act="staffAdd">' + ic('plus') + 'Сотрудник</button><button class="btn sm" data-act="hintsLoad">' + ic('list') + 'Клиенты менеджеров</button></div>';
 }
 var cpT;
@@ -1439,14 +1497,20 @@ document.addEventListener('click', function (ev) {
     case 'toLogin': return viewLogin('login');
     case 'toRegister': return viewLogin('register');
     case 'toReset': return viewLogin('reset');
-    case 'demoLogin': return window.SK_DEMO.login(el.getAttribute('data-phone'));
+    case 'demoLogin': return window.SK_DEMO.login(el.getAttribute('data-login'));
     case 'logout': return logout();
     case 'changePass': return changePass();
     case 'pushOn': el.disabled = true; return enablePush().then(function () { toast('Уведомления включены'); if (location.hash === '#/settings') viewSettings(); else viewList(); }).catch(function (e) { el.disabled = false; fail(e); });
     case 'pushOff': return disablePush().then(function () { toast('Уведомления на этом устройстве выключены'); viewSettings(); }).catch(fail);
     case 'pushLater': try { localStorage.setItem('sk_push_later', '1'); } catch (e) { /* ничего */ } var pn = $('pushNudge'); if (pn) pn.remove(); return;
-    case 'staffPhone': return ask('Телефон: ' + el.getAttribute('data-name'), { input: '+7 999 123-45-67', ok: 'Сохранить' }).then(function (v) { if (v) return api('PATCH', '/staff/' + id, { phone: v }).then(function () { toast('Телефон сохранён. Теперь выдайте код для пароля'); viewCompanies(); }).catch(fail); });
+    case 'staffPhone': return ask('Телефон: ' + el.getAttribute('data-name'), { input: '+7 999 123-45-67', ok: 'Сохранить' }).then(function (v) { if (v) return api('PATCH', '/staff/' + id, { phone: v }).then(function () { toast('Телефон сохранён'); viewCompanies(); }).catch(fail); });
     case 'staffAdd': return staffAdd();
+    case 'staffCred': return staffCred(S.staff.filter(function (x) { return x.id === id; })[0]);
+    case 'changeLogin': return changeLogin();
+    case 'joinSend': return joinSend();
+    case 'joinEdit': S.joinEdit = true; return viewPending();
+    case 'joinBack': S.joinEdit = false; return viewPending();
+    case 'decline': return ask('Отказать: ' + el.getAttribute('data-name') + '?', { text: 'Заказчик увидит причину и выберет другого менеджера', input: 'Причина, например: ваш менеджер — Татьяна', ok: 'Отказать', danger: true }).then(function (v) { if (v) return api('POST', '/companies/' + id + '/decline', { reason: v }).then(function () { toast('Отказ отправлен'); viewCompanies(); }).catch(fail); });
     case 'hintsLoad': return hintsLoad();
     case 'coPeople': return coPeople(id);
     case 'resetCode': return resetCode(id, el.getAttribute('data-name'));
@@ -1458,6 +1522,7 @@ document.addEventListener('click', function (ev) {
       api('POST', '/notifications/' + id + '/read').catch(function () {}).then(pollNotes);
       S.notesOpen = false; renderTop();
       if (req) go('#/r/' + req);
+      else if (isStaff()) { S.coFilter = 'pending'; go('#/companies'); }
       return;
     }
     case 'toggleSms': return api('PATCH', '/me', { smsEnabled: !S.me.smsEnabled }).then(function (x) { S.me.smsEnabled = x.smsEnabled; viewSettings(); }).catch(fail);
@@ -1549,7 +1614,7 @@ document.addEventListener('input', function (ev) {
 document.addEventListener('keydown', function (ev) {
   if (ev.key !== 'Enter') return;
   var id = ev.target.id;
-  if ((id === 'pass' || id === 'pass2' || id === 'phone') && S.login && !S.me) { ev.preventDefault(); if (S.login.step === 'login') doLogin(); else if (S.login.step === 'register') doRegister(); else doReset(); }
+  if ((id === 'pass' || id === 'pass2' || id === 'login') && S.login && !S.me) { ev.preventDefault(); if (S.login.step === 'login') doLogin(); else if (S.login.step === 'register') doRegister(); else doReset(); }
   if (ev.target.hasAttribute('data-price')) { ev.preventDefault(); nextField(ev.target); }
 });
 // Enter в цене — к следующей позиции, где ещё нет цены (сама цена сохраняется при уходе из поля).

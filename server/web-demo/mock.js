@@ -5,7 +5,7 @@
  */
 (function () {
   'use strict';
-  var KEY = 'sk_demo_db_v3';
+  var KEY = 'sk_demo_db_v4';
   var DEMO_PASSWORD = '123456';
   var ROLES = [['Заказчик (Профит Рум)', '+79991110001'], ['Менеджер Филипп Инилеев', '+79990000001'], ['Менеджер Татьяна Чех', '+79990000002'], ['Админ Илья', '+79990000009'], ['Новый заказчик', '+79150001122']];
   window.SK_DEMO = { roles: ROLES };
@@ -26,14 +26,14 @@
     var d = {
       seq: { user: 20, company: 10, object: 10, request: 1050, item: 100, ship: 2410, msg: 100, att: 10, note: 100, hist: 100 },
       users: [
-        { id: 1, name: 'Филипп Инилеев', role: 'manager', phone: '+79990000001', status: 'approved', companyId: null, sms: true },
-        { id: 2, name: 'Татьяна Чех', role: 'manager', phone: '+79990000002', status: 'approved', companyId: null, sms: true },
-        { id: 3, name: 'Максим Стребков', role: 'manager', phone: '+79990000003', status: 'approved', companyId: null, sms: true },
-        { id: 4, name: 'Дмитрий Барбарасов', role: 'manager', phone: '+79990000004', status: 'approved', companyId: null, sms: true },
-        { id: 5, name: 'Илья', role: 'admin', phone: '+79990000009', status: 'approved', companyId: null, sms: true },
-        { id: 10, name: 'Эрнест', role: 'customer', phone: '+79991110001', status: 'approved', companyId: 1, sms: true },
-        { id: 11, name: 'Артём', role: 'customer', phone: '+79991110002', status: 'approved', companyId: 2, sms: true },
-        { id: 12, name: 'Олег', role: 'customer', phone: '+79991110003', status: 'pending', companyId: 5, sms: true },
+        { id: 1, name: 'Филипп Инилеев', role: 'manager', login: 'filipp', phone: '+79990000001', status: 'approved', companyId: null, sms: true },
+        { id: 2, name: 'Татьяна Чех', role: 'manager', login: 'tatyana', phone: '+79990000002', status: 'approved', companyId: null, sms: true },
+        { id: 3, name: 'Максим Стребков', role: 'manager', login: 'maxim', phone: '+79990000003', status: 'approved', companyId: null, sms: true },
+        { id: 4, name: 'Дмитрий Барбарасов', role: 'manager', login: 'dmitry', phone: '+79990000004', status: 'approved', companyId: null, sms: true },
+        { id: 5, name: 'Илья', role: 'admin', login: 'admin', phone: '+79990000009', status: 'approved', companyId: null, sms: true },
+        { id: 10, name: 'Эрнест', role: 'customer', login: 'ernest', phone: '+79991110001', status: 'approved', companyId: 1, sms: true },
+        { id: 11, name: 'Артём', role: 'customer', login: 'artem', phone: '+79991110002', status: 'approved', companyId: 2, sms: true },
+        { id: 12, name: 'Олег', role: 'customer', login: 'oleg', phone: '+79991110003', status: 'pending', companyId: 5, sms: true, position: 'company_head' },
       ],
       companies: [
         { id: 1, name: 'Профит Рум', status: 'approved', managerId: 1, ms: 'demo-cp-1', vat: false },
@@ -156,23 +156,15 @@
 
   // Подбор по названию — тот же код, что на сервере (src/matcher.ts, вставляется сборкой демо как SKMatch).
   var mIx = null, mN = -1;
-  // Поиск по каталогу как на сервере: умный подбор, затем всё, где есть все слова как есть.
-function demoFind(raw, limit) {
-  var lc = function (t) { return t.toLowerCase().replace(/ё/g, 'е'); };
+  // Поиск по каталогу — тот же код, что на сервере.
+function demoFind(raw) {
   var text = (raw || '').trim();
-  if (text.replace(/\s/g, '').length < 2) return [];
-  var smart = matchIndex() ? matchIndex().search(text, 200) : [];
-  var words = lc(text).split(/\s+/).filter(Boolean);
-  // Есть товары со всеми словами как написано — показываем их в порядке подбора, иначе умный подбор.
-  var like = D.catalog.filter(function (c) { var n = lc(c.name); return words.every(function (w) { return n.indexOf(w) >= 0; }); });
-  var rank = function (c) { var k = smart.indexOf(c.id); return k < 0 ? 1000 : k; };
-  var out = like.length ? like.sort(function (x, y) { return rank(x) - rank(y); }) : smart.map(function (id) { return byId(D.catalog, id); });
-  out = out.slice(0, limit);
-  return out;
+  if (text.replace(/\s/g, '').length < 2 || !matchIndex()) return [];
+  return matchIndex().find(text, 100).map(function (id) { return byId(D.catalog, id); });
 }
 function matchIndex() {
     if (typeof SKMatch === 'undefined') return null;
-    if (!mIx || mN !== D.catalog.length) { mN = D.catalog.length; mIx = new SKMatch.CatalogIndex(D.catalog.map(function (c) { return { id: c.id, name: c.name, price: c.price, stock: c.id % 4 === 0 ? 0 : (c.id * 7) % 40 + 2 }; })); }
+    if (!mIx || mN !== D.catalog.length) { mN = D.catalog.length; mIx = new SKMatch.CatalogIndex(D.catalog.map(function (c) { return { id: c.id, name: c.name, code: c.code, price: c.price, stock: c.id % 4 === 0 ? 0 : (c.id * 7) % 40 + 2 }; })); }
     return mIx;
   }
   // ---------- представление (как в API) ----------
@@ -295,48 +287,72 @@ function matchIndex() {
   function me(token) { var id = D.sessions[token]; var u = id && user(id); if (!u || u.status === 'blocked') throw E(401, 'unauthorized'); return u; }
   function normPhone(raw) { var d = String(raw || '').replace(/\D/g, ''); if (d.length === 11 && d[0] === '8') d = '7' + d.slice(1); else if (d.length === 10) d = '7' + d; return '+' + d; }
   function session(u) { var token = 'demo-' + Math.random().toString(36).slice(2); D.sessions[token] = u.id; return { token: token, user: { id: u.id, name: u.name, role: u.role, status: u.status, companyId: u.companyId } }; }
-  // Быстрый вход в демо: за существующего человека — сразу, за нового — экран регистрации с подставленным номером.
+  // Быстрый вход в демо: за существующего человека — сразу, за нового — экран регистрации.
   window.SK_DEMO.login = function (phone) {
     var u = D.users.filter(function (x) { return x.phone === phone; })[0];
-    if (!u) { if (window.logoutLocal) logoutLocal(); S.login = { step: 'register', phone: phone }; return viewLogin('register', { phone: phone }); }
+    if (!u) { if (window.logoutLocal) logoutLocal(); return viewLogin('register', { login: '' }); }
     var r = session(u); save(); loggedIn(r);
   };
+  // Логин или телефон, как на сервере.
+  function normLogin(raw) { var l = String(raw || '').trim().toLowerCase(); return /^[a-zа-яё0-9][a-zа-яё0-9._@-]{2,39}$/.test(l) && /[a-zа-яё]/.test(l) ? l : null; }
+  function findUser(raw) { var l = normLogin(raw), ph = l ? null : normPhone(raw); return D.users.filter(function (x) { return l ? x.login === l : x.phone === ph; })[0]; }
+  function application(u) {
+    var c = u.companyId ? company(u.companyId) : null, dec = c && !c.managerId && c.declinedBy;
+    return { state: !c ? 'none' : dec ? 'declined' : 'sent', name: c ? u.name : '', phone: u.phone || null, position: u.position || null, company: c ? c.name : null,
+      managerId: c ? c.managerId : null, managerName: c && c.managerId ? user(c.managerId).name : null, declinedBy: dec ? c.declinedBy : null, reason: dec ? c.reason : null };
+  }
   function chatReq(u, id) { var r = byId(D.requests, Number(id)); if (!r || !canViewRequest(u, r) || u.role === 'picker') throw E(404, 'not_found'); return r; }
 
   var routes = [
     ['POST', /^\/auth\/login$/, function (q) {
-      var u = D.users.filter(function (x) { return x.phone === normPhone(q.body.phone); })[0];
+      var u = findUser(q.body.login);
       if (!u || (u.pw || DEMO_PASSWORD) !== q.body.password) throw E(401, 'invalid_credentials');
       return session(u);
     }, true],
     ['POST', /^\/auth\/register$/, function (q) {
-      var phone = normPhone(q.body.phone); if (phone.length < 12) throw E(400, 'bad_phone');
+      var login = normLogin(q.body.login); if (!login) throw E(400, 'bad_login');
       if ((q.body.password || '').length < 6) throw E(400, 'bad_password');
-      if (D.users.some(function (x) { return x.phone === phone; })) throw E(409, 'phone_taken');
-      var c = { id: ++D.seq.company, name: q.body.company.trim(), status: 'pending', managerId: null, ms: null, vat: false };
-      D.companies.push(c);
-      var u = { id: ++D.seq.user, name: q.body.name.trim(), role: 'customer', phone: phone, status: 'pending', companyId: c.id, sms: true, pw: q.body.password, position: q.body.position === 'project_head' ? 'project_head' : 'company_head' };
+      if (D.users.some(function (x) { return x.login === login; })) throw E(409, 'login_taken');
+      var u = { id: ++D.seq.user, name: login, login: login, role: 'customer', phone: null, status: 'pending', companyId: null, sms: true, pw: q.body.password };
       D.users.push(u);
       return session(u);
     }, true],
     ['POST', /^\/auth\/reset$/, function (q) {
-      var phone = normPhone(q.body.phone), u = D.users.filter(function (x) { return x.phone === phone; })[0];
-      if (!u || D.codes[phone] !== q.body.code) throw E(401, 'invalid_code');
-      delete D.codes[phone]; u.pw = q.body.password; return session(u);
+      var u = findUser(q.body.login);
+      if (!u || D.codes[u.id] !== q.body.code) throw E(401, 'invalid_code');
+      delete D.codes[u.id]; u.pw = q.body.password; return session(u);
     }, true],
+    ['GET', /^\/managers$/, function () { return D.users.filter(function (x) { return x.role === 'manager'; }).map(function (x) { return { id: x.id, name: x.name }; }).sort(function (a, b) { return a.name < b.name ? -1 : 1; }); }],
+    ['POST', /^\/me\/application$/, function (q, u) {
+      if (u.status !== 'pending') throw E(409, 'already_approved');
+      var phone = normPhone(q.body.phone); if (phone.length < 12) throw E(400, 'bad_phone');
+      if (D.users.some(function (x) { return x.phone === phone && x !== u; })) throw E(409, 'phone_taken');
+      var c = u.companyId ? company(u.companyId) : null;
+      if (!c) { c = { id: ++D.seq.company, status: 'pending', managerId: null, ms: null, vat: false }; D.companies.push(c); u.companyId = c.id; }
+      c.name = q.body.company.trim(); c.managerId = q.body.managerId || null; c.declinedBy = null; c.reason = null;
+      u.name = q.body.name.trim(); u.phone = phone; u.position = q.body.position;
+      notify(c.managerId ? [c.managerId] : D.users.filter(function (x) { return x.role === 'manager'; }).map(function (x) { return x.id; }), null, 'Заявка на ведение: «' + c.name + '», ' + u.name + ', ' + phone + '. Откройте «Клиенты»');
+      return application(u);
+    }],
+    ['POST', /^\/companies\/(\d+)\/decline$/, function (q, u, m) {
+      var c = company(Number(m[1])); if (!c || !canViewCompany(u, c)) throw E(404, 'not_found'); if (!(u.role === 'admin' || c.managerId === u.id)) throw E(403, 'forbidden');
+      if (c.status !== 'pending') throw E(409, 'already_approved');
+      c.managerId = null; c.declinedBy = u.name; c.reason = q.body.reason; return { ok: true };
+    }],
+    ['POST', /^\/me\/login$/, function (q, u) { var l = normLogin(q.body.login); if (!l) throw E(400, 'bad_login'); if (D.users.some(function (x) { return x.login === l && x !== u; })) throw E(409, 'login_taken'); u.login = l; return { ok: true, login: l }; }],
     ['POST', /^\/users\/(\d+)\/reset-code$/, function (q, u, m) {
       var t = user(Number(m[1])), c = t && t.companyId ? company(t.companyId) : null;
       if (!t || !(u.role === 'admin' || (u.role === 'manager' && t.role === 'customer' && c && c.managerId === u.id))) throw E(404, 'not_found');
-      var code = String(Math.floor(100000 + Math.random() * 900000)); D.codes[t.phone] = code;
-      return { code: code, phone: t.phone, name: t.name, expiresAt: now(-1440) };
+      var code = String(Math.floor(100000 + Math.random() * 900000)); D.codes[t.id] = code;
+      return { code: code, login: t.login || t.phone, phone: t.phone, name: t.name, expiresAt: now(-1440) };
     }],
     ['POST', /^\/me\/password$/, function (q, u) { if ((u.pw || DEMO_PASSWORD) !== q.body.oldPassword) throw E(401, 'invalid_credentials'); u.pw = q.body.newPassword; return { ok: true }; }],
     ['GET', /^\/companies\/(\d+)\/users$/, function (q, u, m) {
       var c = company(Number(m[1])); if (!c || !canViewCompany(u, c)) throw E(404, 'not_found'); if (!(u.role === 'admin' || c.managerId === u.id)) throw E(403, 'forbidden');
-      return D.users.filter(function (x) { return x.companyId === c.id; }).map(function (x) { return { id: x.id, name: x.name, phone: x.phone, status: x.status, position: x.position || null }; });
+      return D.users.filter(function (x) { return x.companyId === c.id; }).map(function (x) { return { id: x.id, name: x.name, login: x.login, phone: x.phone, status: x.status, position: x.position || null }; });
     }],
-    ['GET', /^\/staff$/, function (q, u) { if (u.role !== 'admin') throw E(403, 'forbidden'); return D.users.filter(function (x) { return x.role !== 'customer'; }).map(function (x) { return { id: x.id, name: x.name, phone: x.phone, role: x.role, hasPassword: true }; }); }],
-    ['GET', /^\/me$/, function (q, u) { return { id: u.id, name: u.name, role: u.role, status: u.status, companyId: u.companyId, unreadNotifications: D.notes.filter(function (n) { return n.userId === u.id && !n.read; }).length, smsEnabled: u.sms, smsAvailable: false }; }],
+    ['GET', /^\/staff$/, function (q, u) { if (u.role !== 'admin') throw E(403, 'forbidden'); return D.users.filter(function (x) { return x.role !== 'customer'; }).map(function (x) { return { id: x.id, name: x.name, login: x.login, phone: x.phone, role: x.role, hasPassword: true }; }); }],
+    ['GET', /^\/me$/, function (q, u) { return { id: u.id, name: u.name, role: u.role, status: u.status, companyId: u.companyId, unreadNotifications: D.notes.filter(function (n) { return n.userId === u.id && !n.read; }).length, smsEnabled: u.sms, smsAvailable: false, login: u.login || null, phone: u.phone, application: u.status === 'pending' ? application(u) : undefined }; }],
     ['PATCH', /^\/me$/, function (q, u) { u.sms = !!q.body.smsEnabled; return { smsEnabled: u.sms }; }],
     ['POST', /^\/auth\/logout$/, function (q) { delete D.sessions[q.token]; return null; }],
     ['GET', /^\/notifications$/, function (q, u) { return D.notes.filter(function (n) { return n.userId === u.id; }).sort(function (a, b) { return b.id - a.id; }).slice(0, 100).map(function (n) { return { id: n.id, requestId: n.requestId, text: n.text, createdAt: n.createdAt, read: n.read }; }); }],
@@ -345,11 +361,11 @@ function matchIndex() {
     ['GET', /^\/objects$/, function (q, u) { if (u.role !== 'customer') throw E(403, 'forbidden'); return D.objects.filter(function (o) { return o.companyId === u.companyId; }).slice().reverse(); }],
     ['GET', /^\/catalog\/pick$/, function (q, u) {
       // Каталог для заказчика: без цен; тот же умный поиск, что на сервере.
-      return demoFind(q.query.get('q'), 50).map(function (c) { return { id: c.id, name: c.name, inStock: c.id % 4 !== 0 }; });
+      return demoFind(q.query.get('q')).map(function (c) { return { id: c.id, name: c.name, inStock: c.id % 4 !== 0 }; });
     }],
     ['GET', /^\/catalog$/, function (q, u) {
       if (u.role !== 'manager' && u.role !== 'admin') throw E(403, 'forbidden');
-      return demoFind(q.query.get('q'), 30).map(function (c) { return { id: c.id, store: c.store, storeCode: c.code, name: c.name, price: c.price, stock: c.id % 4 === 0 ? 0 : (c.id * 7) % 40 + 2 }; });
+      return demoFind(q.query.get('q')).map(function (c) { return { id: c.id, store: c.store, storeCode: c.code, code: c.code, article: null, name: c.name, price: c.price, stock: c.id % 4 === 0 ? 0 : (c.id * 7) % 40 + 2 }; });
     }],
     ['GET', /^\/requests$/, function (q, u) {
       if (u.status !== 'approved') throw E(403, 'forbidden');
@@ -508,7 +524,7 @@ function matchIndex() {
       if (u.role !== 'manager' && u.role !== 'admin') throw E(403, 'forbidden');
       return D.companies.filter(function (c) { return u.role === 'admin' || c.managerId === u.id || c.managerId === null; }).slice().reverse().map(function (c) {
         var mg = c.managerId ? user(c.managerId) : null;
-        return { id: c.id, name: c.name, status: c.status, managerId: c.managerId, managerName: mg ? mg.name : null, showPricesEarly: false, msCounterpartyId: c.ms, vatInvoice: c.vat };
+        return { id: c.id, name: c.name, status: c.status, managerId: c.managerId, managerName: mg ? mg.name : null, showPricesEarly: false, msCounterpartyId: c.ms, vatInvoice: c.vat, person: c.status === 'pending' ? D.users.filter(function (x) { return x.companyId === c.id; }).map(function (x) { return x.name + ', ' + x.phone; })[0] || null : null, declined: !c.managerId && c.declinedBy ? { by: c.declinedBy, reason: c.reason } : null };
       });
     }],
     ['POST', /^\/companies\/(\d+)\/claim$/, function (q, u, m) { var c = company(Number(m[1])); if (!c || !canViewCompany(u, c)) throw E(404, 'not_found'); if (c.managerId) throw E(409, 'already_assigned'); if (u.role !== 'manager') throw E(403, 'forbidden'); c.managerId = u.id; return { ok: true }; }],
@@ -528,6 +544,19 @@ function matchIndex() {
     ['POST', /^\/companies\/(\d+)\/ms-counterparty$/, function (q, u, m) {
       var c = company(Number(m[1])); if (!c || !canViewCompany(u, c)) throw E(404, 'not_found'); if (!(u.role === 'admin' || c.managerId === u.id)) throw E(403, 'forbidden');
       c.ms = q.body.msId; return { ok: true, counterparty: { id: q.body.msId, name: 'контрагент из МойСклад' } };
+    }],
+    ['POST', /^\/staff$/, function (q, u) {
+      if (u.role !== 'admin') throw E(403, 'forbidden');
+      var l = normLogin(q.body.login); if (!l) throw E(400, 'bad_login'); if (D.users.some(function (x) { return x.login === l; })) throw E(409, 'login_taken');
+      var n = { id: ++D.seq.user, name: q.body.name, login: l, role: q.body.role, phone: q.body.phone ? normPhone(q.body.phone) : null, status: 'approved', companyId: null, sms: true, pw: q.body.password };
+      D.users.push(n); return { id: n.id };
+    }],
+    ['PATCH', /^\/staff\/(\d+)$/, function (q, u, m) {
+      if (u.role !== 'admin') throw E(403, 'forbidden');
+      var t = user(Number(m[1])); if (!t || t.role === 'customer') throw E(404, 'not_found');
+      if (q.body.login !== undefined) { var l = normLogin(q.body.login); if (!l) throw E(400, 'bad_login'); if (D.users.some(function (x) { return x.login === l && x !== t; })) throw E(409, 'login_taken'); t.login = l; }
+      if (q.body.phone) t.phone = normPhone(q.body.phone); if (q.body.password) t.pw = q.body.password; if (q.body.role) t.role = q.body.role;
+      return { ok: true };
     }],
     ['GET', /^\/staff\/managers$/, function (q, u) { if (u.role !== 'admin') throw E(403, 'forbidden'); return D.users.filter(function (x) { return x.role === 'manager'; }).map(function (x) { return { id: x.id, name: x.name }; }); }],
     ['POST', /^\/companies\/(\d+)\/reassign$/, function (q, u, m) { if (u.role !== 'admin') throw E(403, 'forbidden'); var c = company(Number(m[1])); if (!c) throw E(404, 'not_found'); c.managerId = q.body.managerId; return { ok: true }; }],

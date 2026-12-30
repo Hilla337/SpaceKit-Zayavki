@@ -41,14 +41,14 @@ async function main(): Promise<void> {
     } else if (cmd === 'staff:reset-code') {
       const [name] = args;
       if (!name) throw new Error(usage);
-      const r = await db.query<{ phone: string | null }>(`SELECT phone FROM users WHERE name = $1 AND role IN ('manager', 'picker', 'admin')`, [name]);
+      const r = await db.query<{ id: number; login: string | null; phone: string | null }>(`SELECT id, login, phone FROM users WHERE name = $1 AND role IN ('manager', 'picker', 'admin')`, [name]);
       if (r.rows.length !== 1) throw new Error(`Найдено сотрудников с именем «${name}»: ${r.rows.length}. Нужен ровно один.`);
-      const phone = r.rows[0]!.phone;
-      if (!phone) throw new Error('У сотрудника нет телефона: сначала staff:set-phone');
+      const u = r.rows[0]!, login = u.login ?? u.phone;
+      if (!login) throw new Error('У сотрудника нет ни логина, ни телефона: сначала staff:set-phone');
       const code = generateCode();
-      await db.query('UPDATE login_codes SET used = true WHERE phone = $1 AND used = false', [phone]);
-      await db.query('INSERT INTO login_codes (phone, code_hash, expires_at) VALUES ($1, $2, $3)', [phone, hashCode(config.authPepper, phone, code), new Date(Date.now() + RESET_TTL_MS)]);
-      console.log(`Код для «${name}» (${phone}): ${code}. Действует сутки. Сотрудник открывает «Забыли пароль?», вводит телефон, код и новый пароль.`);
+      await db.query('UPDATE login_codes SET used = true WHERE user_id = $1 AND used = false', [u.id]);
+      await db.query('INSERT INTO login_codes (user_id, code_hash, expires_at) VALUES ($1, $2, $3)', [u.id, hashCode(config.authPepper, u.id, code), new Date(Date.now() + RESET_TTL_MS)]);
+      console.log(`Код для «${name}» (${login}): ${code}. Действует сутки. Сотрудник открывает «Забыли пароль?», вводит логин, код и новый пароль.`);
     } else if (cmd === 'clients:load-hints') {
       const file = args[0];
       if (!file) throw new Error(usage);

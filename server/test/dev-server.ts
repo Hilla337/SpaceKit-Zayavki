@@ -98,6 +98,8 @@ await db.query(`INSERT INTO ms_demands (ms_id, name, moment, counterparty_id, co
   ('d2', '00102', now() - interval '3 days', '00000000-0000-4000-8000-0000000000bb', 'Плаза', 8800, 0),
   ('d3', '00103', now() - interval '20 days', '00000000-0000-4000-8000-0000000000cc', 'Сити Строй', 12000, 12000)`);
 
+for (const [phone, login] of [['+79990000009', 'admin'], ['+79990000008', 'sklad'], ['+79990000020', 'logist'], ['+79990000021', 'ivan'], ['+79990000022', 'petr'], ['+79991110001', 'ernest'], ['+79991110005', 'sergey']])
+  await db.query('UPDATE users SET login = $2 WHERE phone = $1', [phone, login]);
 await db.query('UPDATE users SET password_hash = $1 WHERE phone IS NOT NULL', [await hashPassword('123456')]);
 
 // Закупка: заявка на сборке с заказом в МойСклад, история поставщиков. Включается у админа в настройках.

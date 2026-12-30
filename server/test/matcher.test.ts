@@ -60,3 +60,22 @@ test('поиск: автоматы по характеристике и току
   assert.ok(ix.search('автомат', 10).length >= 5);
   assert.deepEqual(tokens('10А тип С').slice(0, 2), ['10', 'c10']);
 });
+
+test('строка поиска: тот же набор, что в МойСклад, — слова с начала, код и артикул', () => {
+  const rows = [
+    ['Штукатурка гипсовая Knauf Ротбанд 30 кг', '100101', null], ['Кран поворотный 1/2', '4001', 'KR-12'], ['Фильтр ротационный 360', '4002', null],
+    ['Труба Рехау 20х3/4', '4003', '193N3301'], ['Дюбель Кнауф 6х40', '4004', null], ['Кабель ВВГнг(А)-LS 3х2,5', '4005', null],
+  ].map(([name, code, article], i) => ({ id: i + 1, name: name!, price: 1, stock: 1, code, article }));
+  const ix = new CatalogIndex(rows);
+  const f = (q: string) => ix.find(q).sort((a, b) => a - b);
+  assert.deepEqual(f('рот'), [1, 3], '«поворотный» не подходит, как и в МойСклад');
+  assert.deepEqual(f('РОТ ЗО'), f('рот зо'));
+  assert.deepEqual(f('4003'), [4]);
+  assert.deepEqual(f('193n'), [4]);
+  assert.deepEqual(f('3/4'), [4]);
+  assert.deepEqual(f('ввг 3х2.5'), [6]);
+  assert.deepEqual(f('кна'), [1, 5], 'кириллица и латиница вместе');
+  assert.deepEqual(f('воротн'), [2], 'в середине слова — только если с начала ничего нет');
+  assert.deepEqual(f('ротбант'), [1], 'опечатка');
+  assert.deepEqual(ix.find('%'), []);
+});

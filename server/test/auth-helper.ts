@@ -16,7 +16,18 @@ export async function loginAs(app: FastifyInstance, db: Queryable, phone: string
   return r.json().token as string;
 }
 
-/** Регистрация нового заказчика. Возвращает ответ целиком. */
-export function register(app: FastifyInstance, phone: string, name: string, company: string, password = TEST_PASSWORD) {
-  return app.inject({ method: 'POST', url: '/auth/register', payload: { phone, password, name, company }, headers: { 'x-forwarded-for': nextIp() } });
+/**
+ * Новый заказчик целиком: логин и пароль, затем заявка на ведение (по умолчанию «не знаю, кто мой менеджер»).
+ * Возвращает ответ первого неудачного шага или 201 с токеном и пользователем, у которого уже есть компания.
+ */
+export async function register(app: FastifyInstance, phone: string, name: string, company: string, password = TEST_PASSWORD, managerId: number | null = null) {
+  const login = `u${phone.replace(/\D/g, '')}`;
+  const r = await app.inject({ method: 'POST', url: '/auth/register', payload: { login, password }, headers: { 'x-forwarded-for': nextIp() } });
+  if (r.statusCode !== 201) return r;
+  const authorization = `Bearer ${r.json().token as string}`;
+  const a = await app.inject({ method: 'POST', url: '/me/application', payload: { name, company, phone, position: 'company_head', managerId }, headers: { authorization } });
+  if (a.statusCode !== 200) return a;
+  const me = (await app.inject({ method: 'GET', url: '/me', headers: { authorization } })).json();
+  const body = { token: r.json().token as string, user: { id: me.id, name: me.name, role: me.role, status: me.status, companyId: me.companyId } };
+  return { statusCode: 201, body: JSON.stringify(body), json: () => body as any };
 }
