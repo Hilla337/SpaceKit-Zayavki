@@ -109,6 +109,17 @@ export function buildApp(deps: Deps): FastifyInstance {
     });
   }
 
+  // Инструкция с картинками: /guide/ — для заказчика, /guide/staff.html — для сотрудников.
+  app.get('/guide', async (_req, reply) => reply.redirect('/guide/'));
+  app.get<{ Params: { '*': string } }>('/guide/*', async (req, reply) => {
+    const file = req.params['*'] || 'index.html';
+    const type = { html: 'text/html; charset=utf-8', css: 'text/css; charset=utf-8', js: 'text/javascript; charset=utf-8', webp: 'image/webp', png: 'image/png' }[file.split('.').pop() ?? ''];
+    if (!type || !/^(img\/)?[a-z0-9-]+\.[a-z]+$/.test(file)) return reply.code(404).send({ error: 'not_found' });
+    const body = await readFile(new URL(`guide/${file}`, WEB)).catch(() => null);
+    if (!body) return reply.code(404).send({ error: 'not_found' });
+    return reply.header('cache-control', 'no-cache').type(type).send(body);
+  });
+
   // Вебхук МойСклад: адрес с секретом, отвечаем сразу, события разбираем следом (МойСклад ждёт ответ недолго).
   app.post<{ Params: { secret: string }; Body: { events?: MsWebhookEvent[] } }>('/ms/webhook/:secret', async (req, reply) => {
     if (!deps.msEvents || req.params.secret !== webhookSecret(deps.pepper)) return reply.code(404).send({ error: 'not_found' });

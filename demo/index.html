@@ -3703,7 +3703,7 @@ var CRM = (function () {
   function viewHelp() {
     var r = S.me.role, mine = r === 'picker' ? 'logist' : r;
     var list = r === 'admin' ? HELP : HELP.filter(function (x) { return x[0] === mine || (r === 'manager' && x[0] === 'customer'); });
-    var h = '<div class="wrap"><h1>Как пользоваться</h1>' + list.map(function (x) {
+    var h = '<div class="wrap"><h1>Как пользоваться</h1>' + (window.SK_DEMO ? '' : '<p><a class="btn pri" href="/guide/' + (r === 'customer' ? '' : 'staff.html#' + ({ manager: 'm-list', picker: 'ship', logist: 'trips', driver: 'driver', admin: 'first' }[r] || 'start')) + '" target="_blank" rel="noopener">Инструкция с картинками</a></p>') + list.map(function (x) {
       return '<details class="card crm-help"' + (x[0] === mine ? ' open' : '') + '><summary><b>' + x[1] + '</b></summary><ol>' + x[2].concat(S.me.purchases && HELP_BUY[x[0]] ? [HELP_BUY[x[0]]] : []).map(function (t) { return '<li>' + t + '</li>'; }).join('') + '</ol></details>';
     }).join('') + '<p class="xs">Вопрос или что-то не работает — напишите руководителю.</p></div>';
     $('app').innerHTML = h;

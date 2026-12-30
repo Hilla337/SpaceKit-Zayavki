@@ -60,3 +60,11 @@ test('список «менеджер;клиент» вставкой текст
   assert.ok(ok.json().suggestions.some((s: { name: string }) => s.name === 'Бабаев Иван'), 'приблизительное только предлагается');
   assert.equal((await call(phil, 'POST', '/hints', { text: 'Филипп Инилеев;Х' })).statusCode, 403);
 });
+
+test('инструкция открывается без входа, посторонние файлы через неё не отдаются', async () => {
+  const get = (url: string) => app.inject({ method: 'GET', url });
+  assert.match((await get('/guide/')).body, /Инструкция для заказчика/);
+  assert.match((await get('/guide/staff.html')).body, /staff\.js/);
+  assert.equal((await get('/guide/img/login.webp')).headers['content-type'], 'image/webp');
+  for (const bad of ['/guide/..%2fapp.js', '/guide/img/..%2f..%2fapp.js', '/guide/..%2f..%2fpackage.json', '/guide/net.html']) assert.equal((await get(bad)).statusCode, 404, bad);
+});
