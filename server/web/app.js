@@ -68,7 +68,7 @@ function store(k, v) { try { if (v === null) localStorage.removeItem('sk_' + k);
 // ---------- помощники ----------
 function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
 function $(id) { return document.getElementById(id); }
-function money(n) { return n == null ? '-' : Number(n).toLocaleString('ru-RU', { minimumFractionDigits: 0, maximumFractionDigits: 2 }) + ' ₽'; }
+function money(n) { return n == null ? '-' : Number(n).toLocaleString('ru-RU', { minimumFractionDigits: 0, maximumFractionDigits: 2 }) + '\u00a0₽'; }
 function qtyFmt(n) { return Number(n).toLocaleString('ru-RU', { maximumFractionDigits: 3 }); }
 function when(d) {
   if (!d) return '';
@@ -340,7 +340,7 @@ function renderTop() {
 }
 function notesHtml() {
   var l = S.notes.slice(0, 50);
-  return '<div class="card notes">' + (l.length ? '<div class="row" style="padding:4px 6px 8px"><b class="sp">Уведомления</b><button class="btn sm" data-act="readAll">Прочитать все</button></div>' +
+  return '<div class="card notes">' + (l.length ? '<div class="row" style="padding:8px 12px;border-bottom:1px solid var(--line)"><b class="sp">Уведомления</b><button class="btn sm" data-act="readAll">Прочитать все</button></div>' +
     l.map(function (n) { return '<div class="nt' + (n.read ? ' rd' : '') + '" data-act="openNote" data-id="' + n.id + '" data-req="' + (n.requestId || '') + '"><div class="dot"></div><div class="sp">' + esc(n.text) + '<div class="xs">' + when(n.createdAt) + '</div></div></div>'; }).join('')
     : '<div class="empty">Уведомлений нет</div>') + '</div>';
 }
@@ -858,7 +858,7 @@ function itemEditor(it) {
 }
 // Подбор по названию: программа сама выбрала товар (проверить) или предлагает похожие.
 function matchHelp(it) {
-  if (it.autoMatch && it.skuId) return '<div class="row" style="margin-top:6px;gap:8px;align-items:center"><span class="tag warn">подобрано автоматически по названию, проверьте</span>' +
+  if (it.autoMatch && it.skuId) return '<div class="row" style="margin-top:6px;gap:8px;align-items:center"><span class="tag warn">подобрано автоматически, проверьте</span>' +
     '<button class="btn sm" data-act="pickSku" data-item="' + it.id + '" data-sku="' + it.skuId + '">Верно</button></div>';
   if (!it.suggest || !it.suggest.length) return '';
   return '<div class="sugg" style="margin-top:6px"><div class="xs">Похоже на:</div>' + it.suggest.map(function (c) {
